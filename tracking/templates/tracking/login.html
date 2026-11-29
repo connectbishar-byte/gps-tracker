@@ -1,7 +1,19 @@
 {% extends "tracking/base.html" %}
-{% block title %}Sign in · {{ FLEET.SITE_NAME }}{% endblock %}
-{% block bodyclass %}login{% endblock %}
-{% block mainclass %}{% endblock %}
+{% block title %}Sign in · {{ FLEET.SITE_NAME }}<script>
+  // Phones restore this page from the back/forward cache with an old CSRF token; fetch a fresh one.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+</script>
+{% endblock %}
+{% block bodyclass %}login<script>
+  // Phones restore this page from the back/forward cache with an old CSRF token; fetch a fresh one.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+</script>
+{% endblock %}
+{% block mainclass %}<script>
+  // Phones restore this page from the back/forward cache with an old CSRF token; fetch a fresh one.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+</script>
+{% endblock %}
 {% block content %}
 <div class="dropdown login-theme">
   <button class="btn btn-sm btn-outline-light theme-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Colour theme"><i class="bi bi-circle-half" data-theme-icon></i></button>
@@ -28,4 +40,8 @@
     </form>
   </div>
 </div>
+<script>
+  // Phones restore this page from the back/forward cache with an old CSRF token; fetch a fresh one.
+  window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
+</script>
 {% endblock %}

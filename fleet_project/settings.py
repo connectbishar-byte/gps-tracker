@@ -34,6 +34,12 @@ SECRET_KEY = env("FLEET_SECRET_KEY", "dev-only-insecure-key-change-me")
 DEBUG = env_bool("FLEET_DEBUG", True)
 ALLOWED_HOSTS = env_list("FLEET_ALLOWED_HOSTS", "127.0.0.1,localhost")
 CSRF_TRUSTED_ORIGINS = env_list("FLEET_CSRF_TRUSTED_ORIGINS", "")
+if not CSRF_TRUSTED_ORIGINS:
+    # Behind an HTTPS proxy (Cloudflare/Nginx) trust https://<each public host> unless set explicitly.
+    CSRF_TRUSTED_ORIGINS = [f"https://{h.lstrip('.')}" if not h.startswith(".") else f"https://*{h}"
+                            for h in ALLOWED_HOSTS if h not in ("*", "127.0.0.1", "localhost", "[::1]")]
+# Stale or expired forms (common on phones restoring old tabs) go back to a fresh page, not a bare 403.
+CSRF_FAILURE_VIEW = "tracking.csrf.csrf_failure"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
