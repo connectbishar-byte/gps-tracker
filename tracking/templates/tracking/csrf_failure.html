@@ -1,0 +1,11 @@
+{% extends "tracking/base.html" %}
+{% block title %}Page expired · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 560px">
+  <h4><i class="bi bi-arrow-clockwise me-2"></i>This page had expired</h4>
+  <p class="text-body-secondary">Your change was not saved because the page was opened before your last sign-in or sign-out.
+    Reload the page and try again.</p>
+  <a class="btn btn-primary" href="{{ request.path }}">Reload page</a>
+  <a class="btn btn-outline-secondary ms-2" href="{% url 'dashboard' %}">Dashboard</a>
+</div>
+{% endblock %}
