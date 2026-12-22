@@ -243,6 +243,9 @@ staff see everyone's. REST API: `/api/v1/places/`.
 * **Pin** keeps a place under *Pinned* and *Saved places*; **Navigate** opens Google Maps directions to it.
 * **Rename** (staff) gives a place your own name for every past and future visit. Otherwise the name comes from the
   geofence around it, or OpenStreetMap: the mall, hospital, hotel, restaurant... at the stop, or the street (looked up once per place, needs outbound HTTPS to `nominatim.openstreetmap.org`).
+* **Find name** (staff) suggests names from OpenStreetMap and from Claude with web search; pick one to save it. Sent to
+  Anthropic: the position, street and nearby map names, not the vehicle, driver or time.
+* **Idle time at home**: stops at a place or geofence whose name contains Home, House or Residence.
 * **Ask AI** passes a question to the assistant, which looks up trips and visits itself. **CSV** exports the list.
 
 The receiver updates trips and visits once a minute (`tracking/timeline.py`). The first run works through the stored

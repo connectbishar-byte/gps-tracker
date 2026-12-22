@@ -174,7 +174,8 @@ PAGES = {
         "tips": ["Pick a vehicle and dates (or Today, Yesterday, 7 days, 30 days); click a trip to see its route.",
                  "Pin a place to keep it under Pinned; Navigate opens Google Maps directions to it.",
                  "Frequent places ranks where the vehicle goes most, with the usual day and hour.",
-                 "Staff can rename a place (pencil); the name is used for every visit there."],
+                 "Staff can rename a place, or press Find name for suggestions from the map and the AI; the name is used for every visit there.",
+                 "A stop at a place or geofence named Home is shown as idle time at home."],
         "ask": ["Where did the vehicles go today?", "Which places are visited most this month?",
                 "How long was the longest stop this week?"],
     },
@@ -660,6 +661,7 @@ How to answer:
   them up with the tools instead of guessing or using the page text. Work out dates like "yesterday" or "last week" from
   the local time in the snapshot. Tool times are local. Give place names with times and durations, and link places
   with their directions_url as [Navigate](url) when the user wants to go there.
+- Write times with AM and PM, like 1:37 PM. Time parked at a place marked home is called "idle time at home".
 - A stop shorter than 5 minutes is not recorded as a visit. An empty result means nothing was recorded for those dates;
   say so. If a vehicle or place name matches several, ask which one.
 - pin_place is the only thing you can change; use it only when the user asks to pin or save a place. For anything else

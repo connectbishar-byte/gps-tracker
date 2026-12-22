@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from django.utils import timezone
 
@@ -78,12 +78,12 @@ def _range(args):
 
 
 def _when(iso):
-    return iso[:16].replace("T", " ") if iso else None
+    return f"{datetime.fromisoformat(iso):%Y-%m-%d %I:%M %p}" if iso else None
 
 
 def _place(p):
     return {k: v for k, v in {"place_id": p["id"], "name": p["name"], "address": p["address"], "category": p["category"],
-                              "pinned": p["pinned"], "directions_url": p["directions_url"]}.items() if v not in ("", False)}
+                              "pinned": p["pinned"], "home": p["home"], "directions_url": p["directions_url"]}.items() if v not in ("", False)}
 
 
 def _visit(i):
@@ -99,10 +99,10 @@ def _get_timeline(args, user):
         rows.append(_visit(i) if i["type"] == "visit" else {
             "trip": f"{i['from'] or 'unknown'} → {i['to'] or ('on the way' if i['ongoing'] else 'unknown')}", "vehicle": i["vehicle"],
             "start": _when(i["start"]), "end": "still driving" if i["ongoing"] else _when(i["end"]),
-            "minutes": round(i["seconds"] / 60), "km": i["km"], "max_kmh": i["max_kmh"], **({"driver": i["driver"]} if i["driver"] else {})})
+            "minutes": round(i["seconds"] / 60), "km": i["km"], "max_kmh": "not recorded" if i["max_kmh"] is None else i["max_kmh"], **({"driver": i["driver"]} if i["driver"] else {})})
     t = d["totals"]
     return {"totals": {"trips": t["trips"], "km": t["km"], "driving_minutes": round(t["driving_s"] / 60), "visits": t["visits"],
-                       "different_places": t["places"], "stopped_minutes": round(t["stopped_s"] / 60)},
+                       "different_places": t["places"], "stopped_minutes": round(t["stopped_s"] / 60), "idle_at_home_minutes": round(t["home_s"] / 60)},
             "entries_left_out": max(0, len(d["items"]) - MAX_ITEMS), "entries": rows}
 
 

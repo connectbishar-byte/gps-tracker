@@ -14,6 +14,11 @@
 .tl .nm { font-weight: 600; overflow-wrap: anywhere; }
 .tl .meta { font-size: 12px; color: var(--muted); }
 .tl .stay { font-weight: 600; white-space: nowrap; }
+.tl.home .dot { background: #0d9488; }
+.find { width: 100%; }
+.find-opt { display: block; width: 100%; margin: 4px 0; padding: 5px 10px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; }
+.find-opt:hover { background: var(--hover); border-color: var(--accent); }
+.find-opt span { display: block; font-size: 12px; color: var(--muted); }
 .tl .kind::first-letter { text-transform: uppercase; }
 .when { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin-top: 5px; padding: 5px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--panel-2); }
 .when > i { color: var(--muted); }

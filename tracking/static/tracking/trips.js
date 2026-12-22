@@ -8,7 +8,8 @@
   let data = null, places = null, pins = null, tab = "timeline", sel = null, shapes = {}, turn = 0;
 
   /* ---------- formatting (all times in the site's time zone, as the server sends them) ---------- */
-  const time = iso => iso ? iso.slice(11, 16) : "";
+  const hour = h => `${h % 12 || 12}`, ampm = h => h < 12 ? "AM" : "PM";
+  const time = iso => iso ? `${hour(+iso.slice(11, 13))}:${iso.slice(14, 16)} ${ampm(+iso.slice(11, 13))}` : "";
   const day = iso => iso.slice(0, 10);
   const dayName = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "short", timeZone: "UTC"});
   const dayTime = (iso, ref) => (day(iso) === ref ? "" : new Date(day(iso) + "T12:00:00Z").toLocaleDateString("en-GB", {day: "numeric", month: "short", timeZone: "UTC"}) + " ") + time(iso);
@@ -48,6 +49,7 @@
       if (a.notice) Fleet.toast(a.notice);
       $("tfrom").value = a.from; $("tto").value = a.to;
       render(true);
+      nameThem(mine);
     } catch (e) {
       if (mine === turn) $("tlist").innerHTML = `<div class="p-3 text-danger small">Could not load the trips: ${esc(e.message)}</div>`;
     }
@@ -59,23 +61,24 @@
       <a class="btn btn-primary" href="${esc(p.directions_url)}" target="_blank" rel="noopener"><i class="bi bi-sign-turn-right"></i> Navigate</a>
       ${p.pinned ? '<span class="btn btn-outline-success disabled"><i class="bi bi-pin-angle-fill"></i> Pinned</span>'
         : `<button type="button" class="btn btn-outline-secondary" data-pin="${p.id}"><i class="bi bi-pin-angle"></i> Pin</button>`}
-      ${D.staff === "1" ? `<button type="button" class="btn btn-outline-secondary" data-rename="${p.id}"><i class="bi bi-pencil"></i> Rename</button>` : ""}</div>`;
+      ${D.staff === "1" ? `<button type="button" class="btn btn-outline-secondary" data-rename="${p.id}"><i class="bi bi-pencil"></i> Rename</button>
+        ${p.home ? "" : `<button type="button" class="btn btn-outline-secondary" data-find="${p.id}"><i class="bi bi-stars"></i> Find name</button>`}` : ""}</div>`;
 
   function visitRow(i) {
     const p = i.place;
-    return `<div class="tl ${i.still_there ? "there" : ""}" data-key="v${i.id}" role="button" tabindex="0">
-      <span class="dot"><i class="bi bi-geo-alt-fill"></i></span><div>
-      <div class="d-flex justify-content-between gap-2"><span class="nm">${esc(p.name)}</span><span class="stay">${dur(i.seconds)}</span></div>
-      ${p.category ? `<div class="meta kind">${esc(p.category)}</div>` : ""}
-      ${p.address ? `<div class="meta">${esc(p.address)}</div>` : p.naming ? '<div class="meta">Looking up the street and place name…</div>' : ""}
+    return `<div class="tl ${i.still_there ? "there" : ""} ${p.home ? "home" : ""}" data-key="v${i.id}" role="button" tabindex="0">
+      <span class="dot"><i class="bi ${p.home ? "bi-house-fill" : "bi-geo-alt-fill"}"></i></span><div>
+      <div class="d-flex justify-content-between gap-2"><span class="nm">${p.home ? "Idle time at home" : esc(p.name)}</span><span class="stay">${dur(i.seconds)}</span></div>
+      ${p.home ? `<div class="meta">${esc(p.name)}</div>` : p.category ? `<div class="meta kind">${esc(p.category)}</div>` : ""}
+      ${p.address ? `<div class="meta">${esc(p.address)}</div>` : p.naming ? '<div class="meta">${esc(p.error || "Looking up the street and place name…")}</div>' : ""}
       ${all() ? `<div class="meta">${esc(i.vehicle)}${i.driver ? " · " + esc(i.driver) : ""}</div>` : ""}
-      ${when(moment("Arrived", i.start), moment("Left", i.still_there ? null : i.end, "Still there"))}${actions(p)}</div></div>`;
+      ${when(moment(p.home ? "Idle start" : "Arrived", i.start), moment(p.home ? "Idle stop" : "Left", i.still_there ? null : i.end, p.home ? "Still at home" : "Still there"))}${actions(p)}</div></div>`;
   }
   function tripRow(i) {
     return `<div class="tl trip" data-key="t${i.id}" role="button" tabindex="0">
       <span class="dot"><i class="bi bi-car-front-fill"></i></span><div>
       <div class="d-flex justify-content-between gap-2"><span class="nm">Drive${i.to ? " to " + esc(i.to) : ""}</span><span class="stay">${i.km} km</span></div>
-      <div class="meta">${dur(i.seconds)} · top speed ${i.max_kmh} km/h${i.driver ? " · " + esc(i.driver) : ""}${all() ? " · " + esc(i.vehicle) : ""}</div>
+      <div class="meta">${dur(i.seconds)} · ${i.max_kmh === null ? "speed not recorded (no signal on the way)" : `top speed ${i.max_kmh} km/h`}${i.driver ? " · " + esc(i.driver) : ""}${all() ? " · " + esc(i.vehicle) : ""}</div>
       ${when(moment("Started", i.start), moment("Ended", i.ongoing ? null : i.end, "On the road"))}</div></div>`;
   }
   function shown() {
@@ -97,7 +100,7 @@
       <div class="d-flex justify-content-between gap-2"><span class="nm">${esc(f.place.name)}</span><span class="text-nowrap"><b>${f.visits}</b> visit${f.visits === 1 ? "" : "s"}</span></div>
       <div class="fq-bar"><i style="width:${100 * f.visits / top}%"></i></div>
       <div class="meta">${dur(f.total_s)} in total · ${dur(f.average_s)} on average · ${f.there_now ? "there now" : "last " + dayTime(f.last_visit, "")}</div>
-      ${f.usual_day || f.usual_hour !== null ? `<div class="meta">Usually ${[f.usual_day && f.usual_day + "s", f.usual_hour !== null && "around " + String(f.usual_hour).padStart(2, "0") + ":00"].filter(Boolean).join(", ")}</div>` : ""}
+      ${f.usual_day || f.usual_hour !== null ? `<div class="meta">Usually ${[f.usual_day && f.usual_day + "s", f.usual_hour !== null && "around " + hour(f.usual_hour) + " " + ampm(f.usual_hour)].filter(Boolean).join(", ")}</div>` : ""}
       ${all() ? `<div class="meta">${esc(f.vehicles.join(", "))}</div>` : ""}${actions(f.place)}</div>`).join("");
   }
   function pinsHtml() {
@@ -110,7 +113,7 @@
   function render(fit) {
     const t = data.totals;
     $("ttiles").innerHTML = `<div><b>${t.km} km</b>${t.trips} trip${t.trips === 1 ? "" : "s"}</div><div><b>${dur(t.driving_s)}</b>driving</div>
-      <div><b>${t.places}</b>place${t.places === 1 ? "" : "s"}, ${t.visits} visit${t.visits === 1 ? "" : "s"}</div><div><b>${dur(t.stopped_s)}</b>stopped</div>`;
+      <div><b>${t.places}</b>place${t.places === 1 ? "" : "s"}, ${t.visits} visit${t.visits === 1 ? "" : "s"}</div><div><b>${dur(t.stopped_s)}</b>stopped${t.home_s ? `, ${dur(t.home_s)} idle at home` : ""}</div>`;
     document.querySelectorAll("#ttabs .nav-link").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
     const html = {timeline: timelineHtml, frequent: frequentHtml, pins: pinsHtml}[tab]();
     const empty = $("tq").value.trim() ? "No place matches your search." : tab === "pins" ? "No pins yet. Press Pin on a visited place to keep it here."
@@ -158,6 +161,23 @@
     else if (move) { map.setView(s.getLatLng(), Math.max(map.getZoom(), 15)); s.openPopup(); }
   }
 
+  /* Ask for the names that are still missing, newest first, without waiting for the background job. */
+  async function nameThem(mine) {
+    const todo = [...new Set(data.items.filter(i => i.place && i.place.naming).reverse().map(i => i.place.id))].slice(0, 8);
+    for (const id of todo) {
+      let p;
+      try { p = await send(D.location.replace("/0/", `/${id}/lookup/`), "POST", {}); } catch (e) { return; }
+      if (mine !== turn) return;
+      if (p.error) p.error = `The map did not answer (${p.error}). It is tried again automatically.`;
+      for (const i of data.items) if (i.place && i.place.id === id) {
+        for (const t of data.items) for (const end of ["from", "to"]) if (t.type === "trip" && t[end] === i.place.name) t[end] = p.name;
+        i.place = p;
+      }
+      for (const f of places) if (f.place.id === id) f.place = p;
+      if (!document.querySelector("#tlist form, #tlist .find")) render();   // not while someone is typing a name
+    }
+  }
+
   /* ---------- pin and rename ---------- */
   const findPlace = id => (data.items.find(i => i.place && i.place.id === id) || places.find(f => f.place.id === id)).place;
   async function pin(id, btn) {
@@ -182,11 +202,28 @@
     };
   }
 
+  async function saveName(id, name) {
+    try { await send(D.location.replace("/0/", `/${id}/`), "PATCH", {name}); await load(); }
+    catch (err) { Fleet.toast("Not renamed. " + err.message); }
+  }
+  async function findName(id, btn) {
+    const box = btn.closest(".tl-act");
+    box.innerHTML = '<div class="find small">Asking the map and the AI. This can take up to 40 seconds…</div>';
+    const f = box.firstElementChild, close = '<button type="button" class="btn btn-outline-secondary" data-cancel>Close</button>';
+    try {
+      const r = await send(D.location.replace("/0/", `/${id}/suggest/`), "POST", {});
+      f.innerHTML = (r.suggestions.length ? "<div>Which place is it?</div>" : "<div>No named place was found here. Use Rename to type one.</div>")
+        + r.suggestions.map((s, n) => `<button type="button" class="find-opt" data-n="${n}"><b>${esc(s.name)}</b><span>${esc([s.source, s.kind, s.why].filter(Boolean).join(" · "))}</span></button>`).join("")
+        + (r.notice ? `<div class="meta">${esc(r.notice)}</div>` : "") + close;
+      f.querySelectorAll("[data-n]").forEach(b => b.onclick = () => saveName(id, r.suggestions[+b.dataset.n].name));
+    } catch (e) { f.innerHTML = `<div>Could not look it up. ${esc(e.message)}</div>${close}`; }
+  }
+
   /* ---------- events ---------- */
   $("tlist").addEventListener("click", e => {
-    const b = e.target.closest("[data-pin],[data-rename],[data-cancel]");
-    if (b) return b.dataset.pin ? pin(+b.dataset.pin, b) : b.dataset.rename ? rename(+b.dataset.rename, b) : render();
-    if (e.target.closest("a,form")) return;
+    const b = e.target.closest("[data-pin],[data-rename],[data-find],[data-cancel]");
+    if (b) return b.dataset.pin ? pin(+b.dataset.pin, b) : b.dataset.rename ? rename(+b.dataset.rename, b) : b.dataset.find ? findName(+b.dataset.find, b) : render();
+    if (e.target.closest("a,form,.find")) return;
     const row = e.target.closest("[data-key]");
     if (row) select(row.dataset.key, true);
   });

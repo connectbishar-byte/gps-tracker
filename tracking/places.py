@@ -18,6 +18,7 @@ import io
 import json
 import logging
 import math
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -423,6 +424,7 @@ def _short_address(doc: dict) -> str:
     return ", ".join(out) or doc.get("display_name", "")
 
 
+_last_error = threading.local()
 TURN_S = 8   # how long background lookups wait for their turn
 
 
@@ -433,6 +435,7 @@ def _nominatim_get(url: str, params: dict, wait: float = 0):
     until = time.monotonic() + wait
     while not cache.add("geo:lock", 1, timeout=1):
         if time.monotonic() >= until:
+            _last_error.text = "busy, another lookup is running"
             return None
         time.sleep(0.25)
     qs = urllib.parse.urlencode({"format": "jsonv2", "addressdetails": 1, "accept-language": "en", **params})
@@ -442,7 +445,13 @@ def _nominatim_get(url: str, params: dict, wait: float = 0):
             return json.loads(r.read().decode("utf-8"))
     except Exception as e:  # noqa: BLE001 - a lookup failure only means no place name
         log.warning("place name lookup failed: %s", e)
+        _last_error.text = str(e)[:120]
         return None
+
+
+def last_error() -> str:
+    """Why the last lookup in this thread failed."""
+    return getattr(_last_error, "text", "")
 
 
 def _nominatim(lat: float, lon: float, zoom: int, layer: str = "", wait: float = 0) -> dict | None:
@@ -534,6 +543,19 @@ def lookup_poi(lat: float, lon: float) -> dict | None:
     return {"poi": str(doc.get("name") or "").strip(), "category": f"{doc['category']}:{doc['type']}" if doc else "",
             "address": _short_address(street), "complete": complete,
             "osm_key": f"{doc.get('osm_type')}/{doc.get('osm_id')}" if doc.get("osm_id") else ""}
+
+
+def nearest_poi(lat: float, lon: float) -> dict | None:
+    """The mall around a point or the nearest named place, however far the map finds one. {} = none, None = no answer."""
+    malls = _malls_near(lat, lon)
+    doc = _mall_at(lat, lon, malls or []) or _nominatim(lat, lon, 18, "poi", wait=TURN_S)
+    if doc is None:
+        return None
+    name, kind = str(doc.get("name") or "").strip(), str(doc.get("type") or "")
+    dist = _distance_to(doc, lat, lon)
+    if not name or kind in POI_IGNORED or not math.isfinite(dist):
+        return {}
+    return {"name": name[:120], "kind": kind.replace("_", " "), "distance_m": round(dist)}
 
 
 @login_required
