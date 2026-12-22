@@ -43,7 +43,6 @@ MIN_TRIP_KM = 0.1
 ONGOING_S = 900           # a trip whose last record is older than this is not "on the way" any more
 TRACK_POINTS = 300
 BATCH = 20000             # records read per vehicle and run
-MAX_GEOCODE_TRIES = 8
 
 
 # ---------------------------------------------------------------------------
@@ -357,15 +356,17 @@ def geocode_next() -> bool:
     """Look up the name of the next location that has none. Returns True if one was looked up."""
     from . import places
     now = timezone.now()
-    loc = (Location.objects.filter(geocoded_utc__isnull=True, geocode_tries__lt=MAX_GEOCODE_TRIES)
+    loc = (Location.objects.filter(geocoded_utc__isnull=True)
            .filter(Q(next_geocode_utc__isnull=True) | Q(next_geocode_utc__lte=now)).order_by("-id").first())
     if loc is None:
         return False
     res = places.lookup_poi(loc.latitude, loc.longitude)
-    if res is None:
-        loc.geocode_tries += 1
-        loc.next_geocode_utc = now + timedelta(minutes=2 ** loc.geocode_tries)
-        loc.save(update_fields=["geocode_tries", "next_geocode_utc"])
+    if res is None or not res["complete"]:
+        # Refused or offline: keep the street if there is one, and ask again after 2, 4, 8... minutes, at most a day.
+        loc.address = res["address"][:300] if res else loc.address
+        loc.geocode_tries = min(loc.geocode_tries + 1, 11)
+        loc.next_geocode_utc = now + timedelta(minutes=min(2 ** loc.geocode_tries, 1440))
+        loc.save(update_fields=["address", "geocode_tries", "next_geocode_utc"])
         return True
     loc.poi_name, loc.category = res["poi"][:120], res["category"][:60]
     loc.address, loc.osm_key, loc.geocoded_utc = res["address"][:300], res["osm_key"][:40], now
@@ -413,6 +414,7 @@ def loc_dict(loc: Location, names: Names) -> dict:
     return {"id": loc.pk, "name": name, "address": loc.address if loc.address != name else "",
             "category": loc.category.split(":")[-1].replace("_", " "), "lat": round(loc.latitude, 6),
             "lon": round(loc.longitude, 6), "pinned": names.pinned(loc), "named_by_staff": bool(loc.custom_name),
+            "naming": loc.geocoded_utc is None and not loc.address and not loc.custom_name,
             "maps_url": google_maps_url(loc.latitude, loc.longitude),
             "directions_url": directions_url(loc.latitude, loc.longitude)}
 

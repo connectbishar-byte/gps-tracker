@@ -248,9 +248,10 @@ class TimelineTests(TestCase):
         other = Location.objects.create(latitude=MALL[0] + 0.004, longitude=MALL[1])
         Visit.objects.create(device=self.dev, location=other, latitude=other.latitude, longitude=other.longitude,
                              arrived_utc=self.now - timedelta(days=9), departed_utc=self.now - timedelta(days=8), last_seen_utc=self.now)
-        doc = {"category": "shop", "type": "mall", "name": "Yas Mall", "osm_type": "way", "osm_id": 7, "address": {"road": "Yas Dr", "city": "Abu Dhabi"}}
-        with (mock.patch("tracking.places._malls_near", return_value=[]), mock.patch("tracking.places.time.sleep"),
-              mock.patch("tracking.places._nominatim", side_effect=lambda lat, lon, z: doc if lat > 24.44 else None)):
+        doc = {"category": "shop", "type": "mall", "name": "Yas Mall", "osm_type": "way", "osm_id": 7, "address": {"road": "Yas Dr", "city": "Abu Dhabi"},
+               "boundingbox": ["24.40", "24.60", "54.40", "54.80"]}
+        with (mock.patch("tracking.places._malls_near", return_value=[]),
+              mock.patch("tracking.places._nominatim", side_effect=lambda lat, lon, z, layer="", wait=0: doc if lat > 24.44 else None)):
             for _ in range(5):
                 timeline.geocode_next()
         kept = Location.objects.get(poi_name="Yas Mall")
@@ -266,13 +267,57 @@ class TimelineTests(TestCase):
             return {"category": "shop", "type": kind, "name": name, "osm_type": "way", "osm_id": len(name),
                     "boundingbox": [str(x) for x in box], "address": {"suburb": "Yas Island"}}
         malls = [mall("Next door", 24.4950, 24.4990, 54.6050, 54.6120), mall("Yas Mall", 24.4851, 24.4919, 54.6052, 54.6126)]
-        shop = {"category": "amenity", "type": "restaurant", "name": "Asha's", "osm_type": "node", "osm_id": 1, "address": {}}
-        with (mock.patch("tracking.places.time.sleep"), mock.patch("tracking.places._nominatim", return_value=shop),
+        shop = mall("Asha's", 24.4886, 24.4888, 54.6082, 54.6084, kind="restaurant")
+        with (mock.patch("tracking.places._nominatim", return_value=shop),
               mock.patch("tracking.places._malls_near", return_value=malls) as near):
             self.assertEqual(places.lookup_poi(24.4887, 54.6083)["poi"], "Yas Mall")
-            self.assertEqual(places.lookup_poi(24.4700, 54.6083)["poi"], "Asha's")    # not at a mall
-            near.return_value = None                                                 # lookup failed: try again later
-            self.assertIsNone(places.lookup_poi(24.4887, 54.6083))
+            near.return_value = []
+            self.assertEqual(places.lookup_poi(24.4887, 54.6083)["poi"], "Asha's")    # not at a mall
+
+    STREET = {"category": "highway", "type": "residential", "name": "Jabal Sawda-a Street", "osm_type": "way", "osm_id": 1,
+              "address": {"road": "Jabal Sawda-a Street", "suburb": "Mohammed Bin Zayed City", "city": "Abu Dhabi"},
+              "boundingbox": ["24.33793", "24.33807", "54.55405", "54.55767"]}
+
+    def _lookup(self, poi, malls=()):
+        with (mock.patch("tracking.places._malls_near", return_value=malls),
+              mock.patch("tracking.places._nominatim", side_effect=lambda lat, lon, z, layer="", wait=0: poi if layer else self.STREET)):
+            return places.lookup_poi(24.33838, 54.55452)
+
+    def test_street_and_place_are_both_kept(self):
+        """The road is the nearest object, the hospital is 75 m away: a real stop that showed only its coordinates."""
+        hospital = {"category": "amenity", "type": "hospital", "name": "NMC Royal Hospital", "osm_type": "node", "osm_id": 2,
+                    "boundingbox": ["24.33904", "24.33914", "54.55423", "54.55433"]}
+        r = self._lookup(hospital)
+        self.assertEqual((r["poi"], r["category"], r["complete"]), ("NMC Royal Hospital", "amenity:hospital", True))
+        self.assertEqual(r["address"], "Jabal Sawda-a Street, Mohammed Bin Zayed City, Abu Dhabi")
+        for other in ({**hospital, "type": "cafe"}, {**hospital, "type": "atm"},          # a cafe 75 m away, a cash machine
+                      {**hospital, "boundingbox": ["24.3420", "24.3421", "54.55423", "54.55433"]}, {"error": "Unable to geocode"}):
+            r = self._lookup(other)
+            self.assertEqual((r["poi"], r["osm_key"], r["complete"]), ("", "", True))
+
+    def test_street_is_kept_when_the_place_lookup_is_refused(self):
+        loc = Location.objects.create(latitude=24.33838, longitude=54.55452)
+        for refused in ({"poi": None}, {"poi": None, "malls": None}):
+            r = self._lookup(**refused)
+            self.assertFalse(r["complete"])
+            with mock.patch("tracking.places.lookup_poi", return_value=r):
+                Location.objects.update(next_geocode_utc=None)
+                self.assertTrue(timeline.geocode_next())
+        loc.refresh_from_db()
+        self.assertEqual(loc.title, "Jabal Sawda-a Street, Mohammed Bin Zayed City, Abu Dhabi")
+        self.assertIsNone(loc.geocoded_utc)
+        self.assertEqual(loc.geocode_tries, 2)
+        self.assertGreater(loc.next_geocode_utc, timezone.now())
+        self.assertFalse(timeline.geocode_next())     # not before its time
+
+    def test_background_lookups_wait_for_their_turn_and_pages_do_not(self):
+        with mock.patch("tracking.places.cache.add", side_effect=[False, False, True, False]), \
+                mock.patch("tracking.places.time.sleep") as sleep, mock.patch("tracking.places.urllib.request.urlopen") as get:
+            get.return_value.__enter__.return_value.read.return_value = b"{}"
+            self.assertEqual(places._nominatim(24.3, 54.5, 18, wait=5), {})
+            self.assertEqual(sleep.call_count, 2)
+            self.assertIsNone(places._nominatim(24.3, 54.5, 18))
+            self.assertEqual(sleep.call_count, 2)
 
     def test_purge_keeps_trips_longer_than_records(self):
         self._simple()
