@@ -7,6 +7,8 @@ places to pin and navigate to. The numbers come from tracking/timeline.py.
 * /api/v1/timeline/                trips and visits as JSON
 * /api/v1/frequent-places/         most visited places
 * /api/v1/locations/<id>/          PATCH {"name": "..."}: what a location is called, for every visit there (staff)
+* /api/v1/locations/<id>/lookup/   POST: ask the map for the street and place name now, instead of waiting for the receiver
+* /api/v1/locations/<id>/suggest/  POST: names to choose from, from the map and the AI (staff)
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ import csv
 import io
 
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -22,7 +25,7 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from . import timeline
+from . import assistant, place_ai, places, timeline
 from .driverscore import parse_range
 from .models import Device, Location, TimelineState
 
@@ -86,6 +89,29 @@ def api_location(request, pk):
     return Response(timeline.loc_dict(loc, timeline.Names(request.user)))
 
 
+@api_view(["POST"])
+def api_lookup(request, pk):
+    """Look up the street and place name of a location that has none yet. `error` says why the map gave no answer."""
+    loc = get_object_or_404(Location, pk=pk)
+    error = ""
+    # At most once a minute per place, whoever is looking
+    if loc.geocoded_utc is None and cache.add(f"geo:now:{pk}", 1, timeout=60):
+        loc = timeline.geocode_location(loc)
+        error = "" if loc.geocoded_utc else places.last_error()
+    return Response({**timeline.loc_dict(loc, timeline.Names(request.user)), "error": error})
+
+
+@api_view(["POST"])
+def api_suggest(request, pk):
+    """Names this place may have, to choose from. Nothing is saved. Staff only."""
+    if not request.user.is_staff:
+        raise PermissionDenied("Only staff can rename a location.")
+    loc = get_object_or_404(Location, pk=pk)
+    if assistant.rate_limited(request.user):
+        raise ValidationError({"detail": "Too many questions in a short time. Try again in a few minutes."})
+    return Response(place_ai.suggest(loc))
+
+
 def _cell(v):
     """Place names come from OpenStreetMap: don't let a spreadsheet run one as a formula."""
     return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t") else v
@@ -101,14 +127,14 @@ def trips_csv(request):
     w.writerow(["Type", "Vehicle", "Driver", "Start", "End", "Minutes", "Place / from", "To", "Address", "Km", "Max km/h", "Google Maps"])
 
     def when(iso):
-        return parse_datetime(iso).strftime("%Y-%m-%d %H:%M") if iso else ""
+        return parse_datetime(iso).strftime("%Y-%m-%d %I:%M %p") if iso else ""
     for i in timeline.timeline(start, end, request.user, ids, tracks=False, limit=20000)["items"]:
         head = [i["vehicle"], i["driver"], when(i["start"]), when(i["end"]), round(i["seconds"] / 60)]
         if i["type"] == "visit":
             p = i["place"]
-            row = ["Visit", *head, p["name"], "", p["address"], "", "", p["maps_url"]]
+            row = ["Idle at home" if p["home"] else "Visit", *head, p["name"], "", p["address"], "", "", p["maps_url"]]
         else:
-            row = ["Trip", *head, i["from"], i["to"], "", i["km"], i["max_kmh"], ""]
+            row = ["Trip", *head, i["from"], i["to"], "", i["km"], "" if i["max_kmh"] is None else i["max_kmh"], ""]
         w.writerow([_cell(c) for c in row])
     resp = HttpResponse("\ufeff" + buf.getvalue(), content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="trips-visits-{d_from}-{d_to}.csv"'

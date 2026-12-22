@@ -57,6 +57,8 @@ A user has one token until it is revoked. Signing out of the web UI does not rev
 | `GET /timeline/` | trips and visits in time order, with totals | `device`, `from`, `to` (`YYYY-MM-DD`, local dates, inclusive; default last 7 days; max 92 days) |
 | `GET /frequent-places/` | places by number of visits, with time spent | `device`, `from`, `to` |
 | `PATCH /locations/{id}/` | rename a place for every visit there (staff): `{"name": "Yas Mall"}`; empty = map name | |
+| `POST /locations/{id}/lookup/` | ask the map for the street and place name now | |
+| `POST /locations/{id}/suggest/` | names to choose from, from the map and the AI (staff); saves nothing | |
 | `GET /driver-scores/` | driver score for every vehicle and Car view driver, with the per-parameter breakdown | `from`, `to` (`YYYY-MM-DD`, local dates, inclusive; default last 7 days; max 92 days) |
 | `GET /driver-scores/vehicle/{id}/` · `GET /driver-scores/user/{id}/` | one score sheet with every trip | `from`, `to` |
 | `GET/POST /drivers/` · `GET/PUT/PATCH/DELETE /drivers/{id}/` | fleet registry drivers, with `current_vehicle` (writes: staff) | |

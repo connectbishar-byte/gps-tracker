@@ -17,6 +17,7 @@ longer that ends close to where it began therefore counts as a visit too.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -354,12 +355,19 @@ def update_all(seconds: float = 40) -> None:
 # ---------------------------------------------------------------------------
 def geocode_next() -> bool:
     """Look up the name of the next location that has none. Returns True if one was looked up."""
-    from . import places
     now = timezone.now()
     loc = (Location.objects.filter(geocoded_utc__isnull=True)
            .filter(Q(next_geocode_utc__isnull=True) | Q(next_geocode_utc__lte=now)).order_by("-id").first())
     if loc is None:
         return False
+    geocode_location(loc)
+    return True
+
+
+def geocode_location(loc: Location) -> Location:
+    """Ask for the street and place name of one location now. Returns it, or the known location it was merged into."""
+    from . import places
+    now = timezone.now()
     res = places.lookup_poi(loc.latitude, loc.longitude)
     if res is None or not res["complete"]:
         # Refused or offline: keep the street if there is one, and ask again after 2, 4, 8... minutes, at most a day.
@@ -367,7 +375,7 @@ def geocode_next() -> bool:
         loc.geocode_tries = min(loc.geocode_tries + 1, 11)
         loc.next_geocode_utc = now + timedelta(minutes=min(2 ** loc.geocode_tries, 1440))
         loc.save(update_fields=["address", "geocode_tries", "next_geocode_utc"])
-        return True
+        return loc
     loc.poi_name, loc.category = res["poi"][:120], res["category"][:60]
     loc.address, loc.osm_key, loc.geocoded_utc = res["address"][:300], res["osm_key"][:40], now
     loc.save(update_fields=["poi_name", "category", "address", "osm_key", "geocoded_utc"])
@@ -380,12 +388,16 @@ def geocode_next() -> bool:
                 twin.save(update_fields=["radius_m"])
                 loc.visits.update(location=twin)
                 loc.delete()
-    return True
+            return twin
+    return loc
 
 
 # ---------------------------------------------------------------------------
 # Queries
 # ---------------------------------------------------------------------------
+HOME = re.compile(r"\b(home|house|residence)\b|منزل|بيت", re.I)
+
+
 class Names:
     """What to call a location: the staff's name, the geofence it is in, the name on the map, or the address."""
 
@@ -402,6 +414,10 @@ class Names:
     def name(self, loc) -> str:
         return loc.custom_name or self.zone(loc) or loc.title
 
+    def home(self, loc) -> bool:
+        """Whether staff call this place home, by its name or its geofence. Names from the map ("Home Centre") don't count."""
+        return bool(HOME.search(loc.custom_name) or HOME.search(self.zone(loc)))
+
     def pinned(self, loc) -> bool:
         if loc.pk not in self._pin:
             self._pin[loc.pk] = any(haversine_m(loc.latitude, loc.longitude, a, o) <= loc.radius_m for a, o in self.pins)
@@ -414,6 +430,7 @@ def loc_dict(loc: Location, names: Names) -> dict:
     return {"id": loc.pk, "name": name, "address": loc.address if loc.address != name else "",
             "category": loc.category.split(":")[-1].replace("_", " "), "lat": round(loc.latitude, 6),
             "lon": round(loc.longitude, 6), "pinned": names.pinned(loc), "named_by_staff": bool(loc.custom_name),
+            "home": names.home(loc),
             "naming": loc.geocoded_utc is None and not loc.address and not loc.custom_name,
             "maps_url": google_maps_url(loc.latitude, loc.longitude),
             "directions_url": directions_url(loc.latitude, loc.longitude)}
@@ -447,11 +464,13 @@ def timeline(start, end, user=None, device_ids=None, tracks=True, limit=2000) ->
     def driver(dev, t):
         return next((a.driver.name for a in drivers.get(dev, []) if a.start_utc <= t and (a.end_utc is None or t < a.end_utc)), "")
 
-    items, inside_s = [], 0.0
+    items, inside_s, home_s = [], 0.0, 0.0
     visits = list(visits_between(start, end, device_ids).order_by("-arrived_utc")[:limit])
     for v in visits:
         until = v.departed_utc or max(now, v.arrived_utc)
-        inside_s += max(0.0, (min(until, end) - max(v.arrived_utc, start)).total_seconds())
+        inside = max(0.0, (min(until, end) - max(v.arrived_utc, start)).total_seconds())
+        inside_s += inside
+        home_s += inside if names.home(v.location) else 0
         items.append({"type": "visit", "id": v.pk, "device": v.device_id, "vehicle": v.device.name,
                       "start": _iso(v.arrived_utc), "end": _iso(v.departed_utc), "still_there": v.departed_utc is None,
                       "seconds": round((until - v.arrived_utc).total_seconds()), "last_seen": _iso(v.last_seen_utc),
@@ -460,9 +479,12 @@ def timeline(start, end, user=None, device_ids=None, tracks=True, limit=2000) ->
     for t in trips:
         src = t.from_visit.location if t.from_visit else None
         dst = t.to_visit.location if t.to_visit else None
+        # Far slower than the distance needs: the tracker sent nothing on the way, so the speed is unknown, not 0.
+        hours = (t.end_utc - t.start_utc).total_seconds() / 3600
+        blind = hours > 0 and t.max_speed_kmh < t.distance_km / hours / 2
         row = {"type": "trip", "id": t.pk, "device": t.device_id, "vehicle": t.device.name, "start": _iso(t.start_utc),
                "end": _iso(t.end_utc), "ongoing": t.ongoing, "seconds": round((t.end_utc - t.start_utc).total_seconds()),
-               "km": round(t.distance_km, 1), "moving_s": t.moving_s, "max_kmh": t.max_speed_kmh,
+               "km": round(t.distance_km, 1), "moving_s": t.moving_s, "max_kmh": None if blind else t.max_speed_kmh,
                "driver": driver(t.device_id, t.start_utc),
                "from": names.name(src) if src else "", "to": names.name(dst) if dst else ""}
         if tracks:
@@ -472,7 +494,8 @@ def timeline(start, end, user=None, device_ids=None, tracks=True, limit=2000) ->
     return {"items": items, "truncated": len(visits) == limit or len(trips) == limit, "totals": {
         "trips": len(trips), "km": round(sum(t.distance_km for t in trips), 1),
         "driving_s": round(sum((t.end_utc - t.start_utc).total_seconds() for t in trips)),
-        "visits": len(visits), "places": len({v.location_id for v in visits}), "stopped_s": round(inside_s)}}
+        "visits": len(visits), "places": len({v.location_id for v in visits}), "stopped_s": round(inside_s),
+        "home_s": round(home_s)}}
 
 
 def _usual(counts, total):

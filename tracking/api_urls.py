@@ -34,6 +34,8 @@ urlpatterns = [
     path("timeline/", timeline_views.api_timeline, name="api_timeline"),
     path("frequent-places/", timeline_views.api_frequent, name="api_frequent"),
     path("locations/<int:pk>/", timeline_views.api_location, name="api_location"),
+    path("locations/<int:pk>/lookup/", timeline_views.api_lookup, name="api_location_lookup"),
+    path("locations/<int:pk>/suggest/", timeline_views.api_suggest, name="api_location_suggest"),
     path("driver-scores/", driverscore.api_scores, name="api_driver_scores"),
     path("driver-scores/<str:kind>/<int:pk>/", driverscore.api_sheet, name="api_driver_sheet"),
 ] + router.urls

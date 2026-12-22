@@ -319,6 +319,55 @@ class TimelineTests(TestCase):
             self.assertIsNone(places._nominatim(24.3, 54.5, 18))
             self.assertEqual(sleep.call_count, 2)
 
+    def test_home_is_idle_time_and_unknown_speed_is_not_zero(self):
+        self._simple()
+        home = timeline.location_near(*HOME)
+        Location.objects.filter(pk=home.pk).update(poi_name="Home Centre")
+        url = f"/api/v1/timeline/?device={self.dev.pk}"
+        self.assertEqual(self.c.get(url).json()["totals"]["home_s"], 0)      # a shop's name on the map is not home
+        Geofence.objects.create(name="Home Zone", center_lat=HOME[0], center_lon=HOME[1], radius_m=200)
+        TripLog.objects.update(max_speed_kmh=0)
+        d = self.c.get(url).json()
+        self.assertGreater(d["totals"]["home_s"], 0)
+        self.assertEqual({i["place"]["home"] for i in d["items"] if i["type"] == "visit"}, {True, False})
+        self.assertEqual({i["max_kmh"] for i in d["items"] if i["type"] == "trip"}, {None})
+        csv = self.c.get(f"/trips/export.csv?device={self.dev.pk}").content.decode()
+        self.assertIn("Idle at home", csv)
+        self.assertRegex(csv, r"\d\d:\d\d [AP]M")
+
+    def test_lookup_now(self):
+        loc = Location.objects.create(latitude=24.33838, longitude=54.55452)
+        url = f"/api/v1/locations/{loc.pk}/lookup/"
+        with mock.patch("tracking.places._nominatim", return_value=None), mock.patch("tracking.places.last_error", return_value="HTTP Error 429"):
+            self.assertEqual(self.c.post(url).json()["error"], "HTTP Error 429")
+        with mock.patch("tracking.places.lookup_poi") as again:
+            self.c.post(url)
+            again.assert_not_called()         # once a minute at most
+        self.assertEqual(Client().post(url).status_code, 401)
+
+    def test_suggestions(self):
+        loc = Location.objects.create(latitude=24.33838, longitude=54.55452, address="Jabal Sawda-a Street")
+        url = f"/api/v1/locations/{loc.pk}/suggest/"
+        near = {"name": "NMC Royal Hospital", "kind": "hospital", "distance_m": 74}
+        reply = 'Found it.\n{"places": [{"name": "nmc royal hospital", "kind": "hospital", "why": "x"}, {"name": "Cafe A", "kind": "cafe", "why": "On that street"}, {"name": 5}]}'
+        resp = mock.Mock(stop_reason="end_turn", content=[mock.Mock(type="server_tool_use"), mock.Mock(type="text", text=reply)])
+        integrations.save("anthropic_api_key", "sk-ant-test")
+        with mock.patch("tracking.places.nearest_poi", return_value=near), mock.patch("anthropic.Anthropic") as api:
+            api.return_value.messages.create.return_value = resp
+            r = self.c.post(url).json()
+            self.assertEqual([(s["name"], s["source"]) for s in r["suggestions"]], [("NMC Royal Hospital", "Map"), ("Cafe A", "AI")])
+            sent = api.return_value.messages.create.call_args.kwargs
+            self.assertNotIn(self.dev.name, str(sent))
+            api.return_value.messages.create.side_effect = OSError("down")
+            r = self.c.post(url).json()
+            self.assertEqual(len(r["suggestions"]), 1)
+            self.assertIn("could not be asked", r["notice"])
+        loc.refresh_from_db()
+        self.assertEqual(loc.custom_name, "")          # nothing is saved until someone picks a name
+        viewer = Client()
+        viewer.force_login(self.viewer)
+        self.assertEqual(viewer.post(url).status_code, 403)
+
     def test_purge_keeps_trips_longer_than_records(self):
         self._simple()
         self.assertEqual(timeline.purge(30), 0)
