@@ -9,7 +9,7 @@ from django.core.management import call_command
 from django.test import Client, SimpleTestCase, TestCase
 from django.utils import timezone
 
-from tracking import assistant, assistant_tools, integrations, timeline
+from tracking import assistant, assistant_tools, integrations, places, timeline
 from tracking.models import AVLRecord, Device, Geofence, Location, RawPacket, SavedPlace, TripLog, Visit
 
 HOME, MALL, SITE = (24.3900, 54.7000), (24.4500, 54.6500), (24.3500, 54.5000)
@@ -249,7 +249,8 @@ class TimelineTests(TestCase):
         Visit.objects.create(device=self.dev, location=other, latitude=other.latitude, longitude=other.longitude,
                              arrived_utc=self.now - timedelta(days=9), departed_utc=self.now - timedelta(days=8), last_seen_utc=self.now)
         doc = {"category": "shop", "type": "mall", "name": "Yas Mall", "osm_type": "way", "osm_id": 7, "address": {"road": "Yas Dr", "city": "Abu Dhabi"}}
-        with mock.patch("tracking.places._nominatim", side_effect=lambda lat, lon, z: doc if lat > 24.44 else None):
+        with (mock.patch("tracking.places._malls_near", return_value=[]), mock.patch("tracking.places.time.sleep"),
+              mock.patch("tracking.places._nominatim", side_effect=lambda lat, lon, z: doc if lat > 24.44 else None)):
             for _ in range(5):
                 timeline.geocode_next()
         kept = Location.objects.get(poi_name="Yas Mall")
@@ -259,6 +260,19 @@ class TimelineTests(TestCase):
         self.assertEqual(home.geocode_tries, 1)       # retried later, not at once
         Geofence.objects.create(name="Head office", center_lat=HOME[0], center_lon=HOME[1], radius_m=200)
         self.assertEqual(timeline.Names().name(home), "Head office")
+
+    def test_a_shop_inside_a_mall_is_named_after_the_mall(self):
+        def mall(name, *box, kind="mall"):
+            return {"category": "shop", "type": kind, "name": name, "osm_type": "way", "osm_id": len(name),
+                    "boundingbox": [str(x) for x in box], "address": {"suburb": "Yas Island"}}
+        malls = [mall("Next door", 24.4950, 24.4990, 54.6050, 54.6120), mall("Yas Mall", 24.4851, 24.4919, 54.6052, 54.6126)]
+        shop = {"category": "amenity", "type": "restaurant", "name": "Asha's", "osm_type": "node", "osm_id": 1, "address": {}}
+        with (mock.patch("tracking.places.time.sleep"), mock.patch("tracking.places._nominatim", return_value=shop),
+              mock.patch("tracking.places._malls_near", return_value=malls) as near):
+            self.assertEqual(places.lookup_poi(24.4887, 54.6083)["poi"], "Yas Mall")
+            self.assertEqual(places.lookup_poi(24.4700, 54.6083)["poi"], "Asha's")    # not at a mall
+            near.return_value = None                                                 # lookup failed: try again later
+            self.assertIsNone(places.lookup_poi(24.4887, 54.6083))
 
     def test_purge_keeps_trips_longer_than_records(self):
         self._simple()

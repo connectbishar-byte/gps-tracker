@@ -242,7 +242,7 @@ staff see everyone's. REST API: `/api/v1/places/`.
 * **Frequent places**: ranked by visits, with total and average time and, where there is a clear habit, the usual day and hour.
 * **Pin** keeps a place under *Pinned* and *Saved places*; **Navigate** opens Google Maps directions to it.
 * **Rename** (staff) gives a place your own name for every past and future visit. Otherwise the name comes from the
-  geofence around it, or OpenStreetMap (one lookup per place, needs outbound HTTPS to `nominatim.openstreetmap.org`).
+  geofence around it, or OpenStreetMap (looked up once per place, needs outbound HTTPS to `nominatim.openstreetmap.org`).
 * **Ask AI** passes a question to the assistant, which looks up trips and visits itself. **CSV** exports the list.
 
 The receiver updates trips and visits once a minute (`tracking/timeline.py`). The first run works through the stored
