@@ -35,6 +35,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from rest_framework import permissions, serializers, viewsets
 
+from .geofence import haversine_m
 from .models import Device, SavedPlace
 
 log = logging.getLogger(__name__)
@@ -422,10 +423,18 @@ def _short_address(doc: dict) -> str:
     return ", ".join(out) or doc.get("display_name", "")
 
 
-def _nominatim_get(url: str, params: dict):
-    # Nominatim's usage policy: at most one request per second for the whole site.
-    if not cache.add("geo:lock", 1, timeout=1):
-        return None
+TURN_S = 8   # how long background lookups wait for their turn
+
+
+def _nominatim_get(url: str, params: dict, wait: float = 0):
+    """`wait`: seconds to wait for a turn. Pages do not wait; background work must, or it would give up for nothing."""
+    # Nominatim's usage policy: at most one request per second for the whole site. (The database cache counts in whole
+    # seconds, so a turn can take up to two.)
+    until = time.monotonic() + wait
+    while not cache.add("geo:lock", 1, timeout=1):
+        if time.monotonic() >= until:
+            return None
+        time.sleep(0.25)
     qs = urllib.parse.urlencode({"format": "jsonv2", "addressdetails": 1, "accept-language": "en", **params})
     req = urllib.request.Request(f"{url}?{qs}", headers={"User-Agent": USER_AGENT})
     try:
@@ -436,14 +445,15 @@ def _nominatim_get(url: str, params: dict):
         return None
 
 
-def _nominatim(lat: float, lon: float, zoom: int) -> dict | None:
-    return _nominatim_get(NOMINATIM_URL, {"lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "zoom": zoom})
+def _nominatim(lat: float, lon: float, zoom: int, layer: str = "", wait: float = 0) -> dict | None:
+    params = {"lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "zoom": zoom}
+    return _nominatim_get(NOMINATIM_URL, {**params, "layer": layer} if layer else params, wait)
 
 
 def _malls_near(lat: float, lon: float) -> list | None:
     d = 0.006   # about 600 m
     return _nominatim_get(NOMINATIM_URL.replace("/reverse", "/search"), {
-        "q": "mall", "bounded": 1, "limit": 10, "viewbox": f"{lon - d:.5f},{lat + d:.5f},{lon + d:.5f},{lat - d:.5f}"})
+        "q": "mall", "bounded": 1, "limit": 10, "viewbox": f"{lon - d:.5f},{lat + d:.5f},{lon + d:.5f},{lat - d:.5f}"}, wait=TURN_S)
 
 
 def _mall_at(lat: float, lon: float, malls: list) -> dict | None:
@@ -478,25 +488,52 @@ def reverse_geocode(lat: float, lon: float) -> dict | None:
 # OpenStreetMap categories whose name is the name of a place (not of a street or a district)
 POI_CATEGORIES = {"amenity", "shop", "tourism", "leisure", "office", "healthcare", "building", "historic", "aeroway",
                   "railway", "craft", "industrial", "man_made", "club", "emergency", "landuse"}
+# Named on the map, but not somewhere a person goes to
+POI_IGNORED = {"parking", "parking_entrance", "parking_space", "atm", "bench", "toilets", "vending_machine", "post_box",
+               "waste_basket", "recycling", "drinking_water", "charging_station", "bicycle_parking", "taxi", "information",
+               "artwork", "residential", "construction", "tower", "mast", "water_tower", "street_cabinet"}
+# Places with grounds or a car park of their own: a car that stops this far from the point on the map is still there
+POI_LARGE = {"mall", "hospital", "hotel", "resort", "cinema", "theatre", "university", "college", "school", "stadium",
+             "sports_centre", "supermarket", "department_store", "museum", "theme_park", "zoo", "park", "conference_centre",
+             "exhibition_centre", "terminal", "aerodrome", "place_of_worship", "clinic", "marketplace", "attraction"}
+POI_REACH_M, POI_REACH_LARGE_M = 50, 120
+
+
+def _distance_to(doc: dict, lat: float, lon: float) -> float:
+    """Metres from a point to the outline box of a map object; 0 inside it."""
+    try:
+        south, north, west, east = map(float, doc["boundingbox"])
+    except (KeyError, TypeError, ValueError):
+        return math.inf
+    return haversine_m(lat, lon, min(max(lat, south), north), min(max(lon, west), east))
+
+
+def _poi_of(doc: dict, lat: float, lon: float) -> bool:
+    """Whether a map object is a place the car can be said to have visited."""
+    kind = doc.get("type")
+    return bool(str(doc.get("name") or "").strip() and doc.get("category") in POI_CATEGORIES and kind not in POI_IGNORED
+                and _distance_to(doc, lat, lon) <= (POI_REACH_LARGE_M if kind in POI_LARGE else POI_REACH_M))
 
 
 def lookup_poi(lat: float, lon: float) -> dict | None:
-    """The mall, shop, petrol station... at a point, plus its address. None = lookup failed, try again later.
-    The nearest point on the map inside a mall is one of its shops, so malls are looked for first. Takes a second or
-    more: for background use only."""
+    """The street at a point, and the mall, hospital, hotel, restaurant... there. None = the street lookup failed.
+    `complete` is False when the place could not be asked for; the street is still good. Three requests a second apart:
+    for background use only."""
+    street = _nominatim(lat, lon, 18, wait=TURN_S)
+    if street is None:
+        return None
+    # The nearest place inside a mall is one of its shops, so malls are looked for first.
     malls = _malls_near(lat, lon)
-    if malls is None:
-        return None
-    doc = _mall_at(lat, lon, malls)
-    if doc is None:
-        time.sleep(1.1)
-        doc = _nominatim(lat, lon, 18)
-    if doc is None:
-        return None
-    category, kind = str(doc.get("category") or ""), str(doc.get("type") or "")
-    poi = str(doc.get("name") or "").strip() if category in POI_CATEGORIES else ""
-    return {"poi": poi, "category": f"{category}:{kind}" if poi else "", "address": _short_address(doc),
-            "osm_key": f"{doc.get('osm_type')}/{doc.get('osm_id')}" if poi and doc.get("osm_id") else ""}
+    doc = _mall_at(lat, lon, malls or [])
+    complete = malls is not None
+    if doc is None and complete:
+        near = _nominatim(lat, lon, 18, "poi", wait=TURN_S)
+        doc = next((d for d in (near or {}, street) if _poi_of(d, lat, lon)), None)
+        complete = near is not None or doc is not None
+    doc = doc or {}
+    return {"poi": str(doc.get("name") or "").strip(), "category": f"{doc['category']}:{doc['type']}" if doc else "",
+            "address": _short_address(street), "complete": complete,
+            "osm_key": f"{doc.get('osm_type')}/{doc.get('osm_id')}" if doc.get("osm_id") else ""}
 
 
 @login_required

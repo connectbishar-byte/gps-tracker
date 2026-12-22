@@ -18,6 +18,10 @@
   const all = () => !$("tdev").value;
   const query = () => new URLSearchParams({device: $("tdev").value, from: $("tfrom").value, to: $("tto").value});
   const match = t => t.toLowerCase().includes($("tq").value.trim().toLowerCase());
+  const fullDay = iso => new Date(day(iso) + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
+    ...(iso.slice(0, 4) === D.today.slice(0, 4) ? {} : {year: "numeric"})});
+  const moment = (label, iso, now) => `<div><small>${label}</small>${iso ? `<b>${time(iso)}</b><span>${fullDay(iso)}</span>` : `<b class="now">${now}</b>`}</div>`;
+  const when = (a, b) => `<div class="when">${a}<i class="bi bi-arrow-right"></i>${b}</div>`;
   const placeText = p => `${p.name} ${p.address} ${p.category}`;
 
   async function send(url, method, body) {
@@ -57,20 +61,22 @@
         : `<button type="button" class="btn btn-outline-secondary" data-pin="${p.id}"><i class="bi bi-pin-angle"></i> Pin</button>`}
       ${D.staff === "1" ? `<button type="button" class="btn btn-outline-secondary" data-rename="${p.id}"><i class="bi bi-pencil"></i> Rename</button>` : ""}</div>`;
 
-  function visitRow(i, d) {
+  function visitRow(i) {
     const p = i.place;
     return `<div class="tl ${i.still_there ? "there" : ""}" data-key="v${i.id}" role="button" tabindex="0">
       <span class="dot"><i class="bi bi-geo-alt-fill"></i></span><div>
       <div class="d-flex justify-content-between gap-2"><span class="nm">${esc(p.name)}</span><span class="stay">${dur(i.seconds)}</span></div>
-      <div class="meta">Arrived ${dayTime(i.start, d)} · ${i.still_there ? "<b>still there</b>" : "left " + dayTime(i.end, d)}${p.category ? " · " + esc(p.category) : ""}</div>
-      ${p.address ? `<div class="meta">${esc(p.address)}</div>` : ""}
-      ${all() ? `<div class="meta">${esc(i.vehicle)}${i.driver ? " · " + esc(i.driver) : ""}</div>` : ""}${actions(p)}</div></div>`;
+      ${p.category ? `<div class="meta kind">${esc(p.category)}</div>` : ""}
+      ${p.address ? `<div class="meta">${esc(p.address)}</div>` : p.naming ? '<div class="meta">Looking up the street and place name…</div>' : ""}
+      ${all() ? `<div class="meta">${esc(i.vehicle)}${i.driver ? " · " + esc(i.driver) : ""}</div>` : ""}
+      ${when(moment("Arrived", i.start), moment("Left", i.still_there ? null : i.end, "Still there"))}${actions(p)}</div></div>`;
   }
-  function tripRow(i, d) {
+  function tripRow(i) {
     return `<div class="tl trip" data-key="t${i.id}" role="button" tabindex="0">
       <span class="dot"><i class="bi bi-car-front-fill"></i></span><div>
-      <div class="d-flex justify-content-between gap-2"><span>${i.ongoing ? "Driving since " + dayTime(i.start, d) : `${dayTime(i.start, d)} to ${dayTime(i.end, d)}`}</span><span class="stay">${i.km} km</span></div>
-      <div class="meta">${dur(i.seconds)} · top speed ${i.max_kmh} km/h${i.driver ? " · " + esc(i.driver) : ""}${all() ? " · " + esc(i.vehicle) : ""}</div></div></div>`;
+      <div class="d-flex justify-content-between gap-2"><span class="nm">Drive${i.to ? " to " + esc(i.to) : ""}</span><span class="stay">${i.km} km</span></div>
+      <div class="meta">${dur(i.seconds)} · top speed ${i.max_kmh} km/h${i.driver ? " · " + esc(i.driver) : ""}${all() ? " · " + esc(i.vehicle) : ""}</div>
+      ${when(moment("Started", i.start), moment("Ended", i.ongoing ? null : i.end, "On the road"))}</div></div>`;
   }
   function shown() {
     return data.items.filter(i => match(i.type === "visit" ? placeText(i.place) : `${i.from} ${i.to}`));
@@ -81,7 +87,7 @@
     return Object.keys(byDay).sort().reverse().map(d => {
       const km = byDay[d].reduce((s, i) => s + (i.km || 0), 0);
       return `<div class="trip-day"><span>${dayName(d)}</span><span>${km.toFixed(1)} km</span></div>`
-        + byDay[d].map(i => i.type === "visit" ? visitRow(i, d) : tripRow(i, d)).join("");
+        + byDay[d].map(i => i.type === "visit" ? visitRow(i) : tripRow(i)).join("");
     }).join("");
   }
   function frequentHtml() {
@@ -124,10 +130,10 @@
     if (tab === "timeline") {
       const rows = shown();
       for (const i of rows) if (i.type === "trip" && i.track.length > 1)
-        add("t" + i.id, L.polyline(i.track, {color: "#0ea5e9", weight: 4, opacity: .7}).bindTooltip(`${time(i.start)} to ${time(i.end)} · ${i.km} km`, {sticky: true}));
+        add("t" + i.id, L.polyline(i.track, {color: "#0ea5e9", weight: 4, opacity: .7}).bindTooltip(`${fullDay(i.start)}, ${time(i.start)} to ${time(i.end)} · ${i.km} km`, {sticky: true}));
       rows.filter(i => i.type === "visit").forEach((i, n) => add("v" + i.id, L.marker([i.place.lat, i.place.lon], {
         icon: L.divIcon({className: "", iconSize: [24, 24], html: `<div class="stop-num ${i.still_there ? "there" : ""}">${n + 1}</div>`})})
-        .bindPopup(popup(i.place, `${esc(day(i.start))} ${time(i.start)} · ${dur(i.seconds)}`))));
+        .bindPopup(popup(i.place, `Arrived ${fullDay(i.start)}, ${time(i.start)}<br>${i.still_there ? "Still there" : `Left ${fullDay(i.end)}, ${time(i.end)}`}<br>${dur(i.seconds)}`))));
     } else if (tab === "frequent") {
       const top = Math.max(1, ...places.map(f => f.visits));
       for (const f of places.filter(f => match(placeText(f.place))))
