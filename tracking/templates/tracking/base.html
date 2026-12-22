@@ -30,6 +30,7 @@
     <a href="{% url 'dashboard' %}" class="{% if nav == 'dashboard' %}active{% endif %}"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>
     <a href="{% url 'live' %}" class="{% if nav == 'live' %}active{% endif %}"><i class="bi bi-broadcast-pin"></i><span>Live map</span></a>
     <a href="{% url 'history' %}" class="{% if nav == 'history' %}active{% endif %}"><i class="bi bi-signpost-split"></i><span>History</span></a>
+    <a href="{% url 'trips' %}" class="{% if nav == 'trips' %}active{% endif %}"><i class="bi bi-clock-history"></i><span>Trips &amp; visits</span></a>
     <a href="{% url 'drive' %}" class="{% if nav == 'drive' %}active{% endif %}"><i class="bi bi-car-front"></i><span>Car view</span></a>
     <a href="{% url 'places' %}" class="{% if nav == 'places' %}active{% endif %}"><i class="bi bi-pin-map"></i><span>Saved places</span></a>
     <a href="{% url 'geofences' %}" class="{% if nav == 'geofences' %}active{% endif %}"><i class="bi bi-bounding-box-circles"></i><span>Geofences</span></a>

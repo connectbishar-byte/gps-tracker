@@ -18,6 +18,7 @@ import io
 import json
 import logging
 import math
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -421,26 +422,81 @@ def _short_address(doc: dict) -> str:
     return ", ".join(out) or doc.get("display_name", "")
 
 
+def _nominatim_get(url: str, params: dict):
+    # Nominatim's usage policy: at most one request per second for the whole site.
+    if not cache.add("geo:lock", 1, timeout=1):
+        return None
+    qs = urllib.parse.urlencode({"format": "jsonv2", "addressdetails": 1, "accept-language": "en", **params})
+    req = urllib.request.Request(f"{url}?{qs}", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception as e:  # noqa: BLE001 - a lookup failure only means no place name
+        log.warning("place name lookup failed: %s", e)
+        return None
+
+
+def _nominatim(lat: float, lon: float, zoom: int) -> dict | None:
+    return _nominatim_get(NOMINATIM_URL, {"lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "zoom": zoom})
+
+
+def _malls_near(lat: float, lon: float) -> list | None:
+    d = 0.006   # about 600 m
+    return _nominatim_get(NOMINATIM_URL.replace("/reverse", "/search"), {
+        "q": "mall", "bounded": 1, "limit": 10, "viewbox": f"{lon - d:.5f},{lat + d:.5f},{lon + d:.5f},{lat - d:.5f}"})
+
+
+def _mall_at(lat: float, lon: float, malls: list) -> dict | None:
+    """The mall whose outline box holds the point, or is within about 50 m of it (parking). The smallest one wins."""
+    best, m = None, 0.0005
+    for doc in malls:
+        try:
+            south, north, west, east = map(float, doc["boundingbox"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if (doc.get("name") and doc.get("category") == "shop" and doc.get("type") == "mall"
+                and south - m <= lat <= north + m and west - m <= lon <= east + m):
+            size = (north - south) * (east - west)
+            if best is None or size < best[0]:
+                best = (size, doc)
+    return best and best[1]
+
+
 def reverse_geocode(lat: float, lon: float) -> dict | None:
     key = f"geo:{lat:.4f},{lon:.4f}"
     hit = cache.get(key)
     if hit is not None:
         return hit
-    # Nominatim's usage policy: at most one request per second for the whole site.
-    if not cache.add("geo:lock", 1, timeout=1):
-        return None
-    qs = urllib.parse.urlencode({"format": "jsonv2", "lat": f"{lat:.5f}", "lon": f"{lon:.5f}", "zoom": 17,
-                                 "addressdetails": 1, "accept-language": "en"})
-    req = urllib.request.Request(f"{NOMINATIM_URL}?{qs}", headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=6) as r:
-            doc = json.loads(r.read().decode("utf-8"))
-    except Exception as e:  # noqa: BLE001 - a lookup failure only means no place name
-        log.warning("reverse geocode failed: %s", e)
+    doc = _nominatim(lat, lon, 17)
+    if doc is None:
         return None
     out = {"name": _short_address(doc), "full": doc.get("display_name", "")}
     cache.set(key, out, 60 * 60 * 24 * 30)
     return out
+
+
+# OpenStreetMap categories whose name is the name of a place (not of a street or a district)
+POI_CATEGORIES = {"amenity", "shop", "tourism", "leisure", "office", "healthcare", "building", "historic", "aeroway",
+                  "railway", "craft", "industrial", "man_made", "club", "emergency", "landuse"}
+
+
+def lookup_poi(lat: float, lon: float) -> dict | None:
+    """The mall, shop, petrol station... at a point, plus its address. None = lookup failed, try again later.
+    The nearest point on the map inside a mall is one of its shops, so malls are looked for first. Takes a second or
+    more: for background use only."""
+    malls = _malls_near(lat, lon)
+    if malls is None:
+        return None
+    doc = _mall_at(lat, lon, malls)
+    if doc is None:
+        time.sleep(1.1)
+        doc = _nominatim(lat, lon, 18)
+    if doc is None:
+        return None
+    category, kind = str(doc.get("category") or ""), str(doc.get("type") or "")
+    poi = str(doc.get("name") or "").strip() if category in POI_CATEGORIES else ""
+    return {"poi": poi, "category": f"{category}:{kind}" if poi else "", "address": _short_address(doc),
+            "osm_key": f"{doc.get('osm_type')}/{doc.get('osm_id')}" if poi and doc.get("osm_id") else ""}
 
 
 @login_required

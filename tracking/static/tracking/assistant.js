@@ -75,7 +75,7 @@
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
       .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
-      .replace(/\[([^\]]+)\]\(((?:\/|https:\/\/)[^\s)]*)\)/g, '<a href="$2">$1</a>');
+      .replace(/\[([^\]]+)\]\(((?:\/|https:\/\/)[^\s)]*)\)/g, (m, t, u) => `<a href="${u}"${u[0] === "/" ? "" : ' target="_blank" rel="noopener"'}>${t}</a>`);
     const out = [];
     let list = null;
     for (const raw of String(text || "").split("\n")) {
@@ -313,4 +313,6 @@
     }, 1500);
   }
   if (store.get("open", false)) open();
+  // Lets a page put a question to the assistant (Trips & visits: "Ask AI").
+  F.askAssistant = async q => { if (panel.hidden) await open(); return ask(q); };
 })();

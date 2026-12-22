@@ -3,12 +3,14 @@ from django.contrib.auth import views as auth_views
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
-from tracking import alerts_views, dispatch, driverscore, fleet, geofence_views, incidents, maintenance, vehicledash, views
+from tracking import alerts_views, dispatch, driverscore, fleet, geofence_views, incidents, maintenance, timeline_views, vehicledash, views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
     path("live/", views.live, name="live"),
     path("history/", views.history, name="history"),
+    path("trips/", timeline_views.trips_page, name="trips"),
+    path("trips/export.csv", timeline_views.trips_csv, name="trips_csv"),
     path("records/", views.records, name="records"),
     path("records/<int:pk>/", views.record_detail, name="record_detail"),
     path("io/", views.io_inspector, name="io_inspector"),

@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (AlertEvent, Job, JobEvent, Expense, MaintenancePlan, WorkOrder, Incident, IncidentNote, Driver, DriverAssignment, FleetDocument, AlertRule, AVLRecord, Connection, Device, Geofence, GeofenceEvent, IOValue, PortEvent, RawPacket,
-                     ReceiverHeartbeat, TestRun, WhatsAppMessage)
+                     ReceiverHeartbeat, TestRun, WhatsAppMessage, Location, TripLog, Visit)
 
 
 @admin.register(Device)
@@ -128,3 +128,23 @@ class JobAdmin(admin.ModelAdmin):
     list_filter = ("status",)
     search_fields = ("reference", "customer_name")
     inlines = [JobEventInline]
+
+
+@admin.register(Location)
+class LocationAdmin(admin.ModelAdmin):
+    list_display = ("title", "category", "address", "latitude", "longitude", "radius_m", "geocoded_utc")
+    search_fields = ("custom_name", "poi_name", "address")
+
+
+@admin.register(Visit)
+class VisitAdmin(admin.ModelAdmin):
+    list_display = ("device", "location", "arrived_utc", "departed_utc")
+    list_filter = ("device",)
+    raw_id_fields = ("location",)
+
+
+@admin.register(TripLog)
+class TripLogAdmin(admin.ModelAdmin):
+    list_display = ("device", "start_utc", "end_utc", "distance_km", "max_speed_kmh", "ongoing")
+    list_filter = ("device",)
+    raw_id_fields = ("from_visit", "to_visit")
