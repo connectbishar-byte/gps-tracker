@@ -17,7 +17,7 @@ from django.db import router, transaction
 from django.db.models import Q
 
 from .models import (AlertEvent, AlertRuleState, AVLRecord, Connection, Device, GeofenceEvent, GeofenceState, IOValue,
-                     PortEvent, RawPacket, SavedPlace, TestRun)
+                     PortEvent, RawPacket, SavedPlace, TestRun, TimelineState, TripLog, Visit)
 
 UNKNOWN_SELFTEST_IMEI = "000000000000001"  # the "must be rejected" IMEI used by run_connectivity_suite
 
@@ -40,6 +40,9 @@ def _plan(doomed_devices, doomed_connections, doomed_packets, doomed_events, doo
         ("geofence states", GeofenceState.objects.filter(device__in=doomed_devices)),
         ("alerts", AlertEvent.objects.filter(device__in=doomed_devices)),
         ("alert rule states", AlertRuleState.objects.filter(device__in=doomed_devices)),
+        ("trips", TripLog.objects.filter(device__in=doomed_devices)),
+        ("visits", Visit.objects.filter(device__in=doomed_devices)),
+        ("timeline states", TimelineState.objects.filter(device__in=doomed_devices)),
         ("vehicles / devices", doomed_devices),
     ]
 

@@ -230,6 +230,8 @@ FLEET = {
     # Data retention: default for new vehicles (each vehicle has its own value on its Device page);
     # also used for traffic that belongs to no vehicle (rejected / unknown IMEIs)
     "DEFAULT_RETENTION_DAYS": int(env("FLEET_DEFAULT_RETENTION_DAYS", "60")),
+    # Trips and visits are small and are kept longer than the raw records they come from
+    "TIMELINE_RETENTION_DAYS": int(env("FLEET_TIMELINE_RETENTION_DAYS", "730")),
     # Geofences: metres beyond the edge before a vehicle counts as having left (stops GPS jitter alerts),
     # crossings older than this are logged but not sent by WhatsApp, and the minimum gap between two alerts
     # for the same zone and vehicle

@@ -1,0 +1,51 @@
+{% extends "tracking/base.html" %}
+{% block title %}Trips &amp; visits · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block mainclass %}content-flush{% endblock %}
+{% block head %}{% load static %}<link rel="stylesheet" href="{% static 'tracking/places.css' %}?v={{ ASSET_V }}"><link rel="stylesheet" href="{% static 'tracking/trips.css' %}?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="places-wrap" id="trips" data-csrf="{{ csrf_token }}" data-staff="{{ user.is_staff|yesno:'1,0' }}" data-today="{{ today }}"
+  data-timeline="{% url 'api_timeline' %}" data-frequent="{% url 'api_frequent' %}" data-location="{% url 'api_location' 0 %}"
+  data-places="{% url 'place-list' %}" data-csv="{% url 'trips_csv' %}">
+  <section class="places-side trips-side">
+    <form class="p-2 border-bottom" id="tform">
+      <div class="d-flex gap-2 mb-2">
+        <h1 class="visually-hidden">Trips and visits</h1>
+        <select class="form-select form-select-sm" id="tdev" aria-label="Vehicle">
+          {% if devices|length != 1 %}<option value="">All vehicles</option>{% endif %}
+          {% for d in devices %}<option value="{{ d.id }}">{{ d.name }}{% if d.plate %} · {{ d.plate }}{% endif %}</option>{% endfor %}
+        </select>
+        <a class="btn btn-outline-secondary btn-sm text-nowrap" id="tcsv" title="Download as CSV (Excel)"><i class="bi bi-download"></i> CSV</a>
+      </div>
+      <div class="d-flex gap-2 mb-2 align-items-end">
+        <label class="small flex-fill">From<input type="date" class="form-control form-control-sm" id="tfrom" required></label>
+        <label class="small flex-fill">To<input type="date" class="form-control form-control-sm" id="tto" required></label>
+        <button class="btn btn-primary btn-sm"><i class="bi bi-search"></i> Show</button>
+      </div>
+      <div class="d-flex flex-wrap gap-1 mb-2" id="tpresets">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-days="0">Today</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-days="1">Yesterday</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-days="7">7 days</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-days="30">30 days</button>
+      </div>
+      <input type="search" class="form-control form-control-sm" id="tq" placeholder="Find a place, e.g. mall" aria-label="Find a place">
+    </form>
+    <div class="trip-tiles border-bottom" id="ttiles" aria-live="polite"></div>
+    <ul class="nav nav-underline px-3 border-bottom small" id="ttabs">
+      <li class="nav-item"><button class="nav-link active" data-tab="timeline">Timeline</button></li>
+      <li class="nav-item"><button class="nav-link" data-tab="frequent">Frequent places</button></li>
+      <li class="nav-item"><button class="nav-link" data-tab="pins">Pinned</button></li>
+    </ul>
+    <div class="places-list" id="tlist"></div>
+    {% if ASSISTANT %}<form class="p-2 border-top" id="task">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text"><i class="bi bi-robot"></i></span>
+        <input class="form-control" id="taskq" maxlength="500" placeholder="Ask AI, e.g. how long was it at the mall?" aria-label="Ask the AI about these trips">
+        <button class="btn btn-primary">Ask</button>
+      </div>
+      <button type="button" class="btn btn-link btn-sm p-0 mt-1" id="tsummary">Summarise these dates</button>
+    </form>{% endif %}
+  </section>
+  <div class="position-relative flex-grow-1 d-flex"><div id="map"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}{% load static %}<script src="{% static 'tracking/trips.js' %}?v={{ ASSET_V }}"></script>{% endblock %}

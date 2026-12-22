@@ -20,7 +20,7 @@ from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from tracking import ingest
+from tracking import ingest, timeline
 from tracking.models import AlertEvent, AVLRecord, Connection, Device, GeofenceEvent, IOValue, RawPacket, WhatsAppMessage
 
 LAST_RUN_KEY = "purge:last"
@@ -91,6 +91,10 @@ class Command(BaseCommand):
             if orphan_p or orphan_c:
                 self.stdout.write(f"No vehicle (rejected / unknown IMEIs): {verb} {orphan_p} raw packets, {orphan_c} connections")
             _batched_delete(WhatsAppMessage.objects.filter(created_utc__lt=cutoff), batch, dry)
+            days = settings.FLEET["TIMELINE_RETENTION_DAYS"]
+            n = timeline.purge(days, dry)
+            if n:
+                self.stdout.write(f"Trips and visits: keep {days} days - {verb} {n}")
             if not dry:
                 summary["port_events"] = ingest.prune_events(settings.FLEET["PORT_LOG_RETENTION_HOURS"])
         line = (f"Purge {'(dry run) ' if dry else ''}done: {verb} {summary['records']} records, {summary['io']} parameter values, "

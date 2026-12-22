@@ -1,0 +1,33 @@
+/* Trips & visits page (/trips/). Layout comes from places.css. */
+.trips-side { width: 440px; flex-basis: 440px; }
+.trip-tiles { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 12px; color: var(--muted); }
+.trip-tiles > div { padding: 8px 10px; }
+.trip-tiles > div + div { border-left: 1px solid var(--line-soft); }
+.trip-tiles b { display: block; font-size: 16px; color: var(--ink); white-space: nowrap; }
+.trip-day { position: sticky; top: 0; z-index: 2; background: var(--panel-2); border-bottom: 1px solid var(--line); padding: 5px 12px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; }
+.tl { position: relative; display: grid; grid-template-columns: 26px 1fr; gap: 8px; padding: 9px 12px; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; color: inherit; }
+.tl:hover, .tl.sel { background: var(--hover); }
+.tl::before { content: ""; position: absolute; left: 24px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.tl .dot { position: relative; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: #dc2626; color: #fff; }
+.tl.there .dot { background: #16a34a; }
+.tl.trip .dot { background: var(--panel); color: var(--accent-2); border: 2px solid var(--accent-2); }
+.tl .nm { font-weight: 600; overflow-wrap: anywhere; }
+.tl .meta { font-size: 12px; color: var(--muted); }
+.tl .stay { font-weight: 600; white-space: nowrap; }
+.tl-act { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.tl-act .btn { --bs-btn-padding-y: .1rem; --bs-btn-padding-x: .45rem; --bs-btn-font-size: .75rem; }
+.fq { padding: 9px 12px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+.fq:hover, .fq.sel { background: var(--hover); }
+.fq .nm { font-weight: 600; overflow-wrap: anywhere; }
+.fq .meta { font-size: 12px; color: var(--muted); }
+.fq-bar { height: 5px; border-radius: 3px; background: var(--line-soft); margin: 5px 0; }
+.fq-bar > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.stop-num { width: 24px; height: 24px; border-radius: 50%; background: #dc2626; color: #fff; border: 2px solid #fff; font: 600 11px/20px system-ui; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.stop-num.there { background: #16a34a; }
+@media (max-width: 900px) {
+  .trips-side { width: 100%; flex: 0 0 auto; max-height: none; }
+  .trips-side .places-list { max-height: 55vh; }
+  .trip-tiles { grid-template-columns: repeat(2, 1fr); }
+  #trips #map { min-height: 55vh; }
+}
+@media (max-width: 480px) { #tform .align-items-end { flex-wrap: wrap; } #tform label { flex: 1 0 100% !important; } #tform .align-items-end .btn { width: 100%; } }

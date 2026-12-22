@@ -737,3 +737,79 @@ class JobEvent(models.Model):
 
     class Meta:
         ordering = ["created_utc", "id"]
+
+
+class Location(models.Model):
+    """
+    Somewhere vehicles have stopped (a mall, a site, home). Created automatically by tracking/timeline.py the first
+    time a vehicle stops there; later stops within radius_m belong to the same location, so a name given once is used
+    for every visit. The name comes from OpenStreetMap until staff type their own (custom_name).
+    """
+    custom_name = models.CharField(max_length=120, blank=True, help_text="Name typed by staff; wins over the map name.")
+    poi_name = models.CharField(max_length=120, blank=True, help_text="Name on the map, e.g. the mall or petrol station")
+    category = models.CharField(max_length=60, blank=True, help_text="OpenStreetMap category, e.g. shop:mall")
+    address = models.CharField(max_length=300, blank=True)
+    osm_key = models.CharField(max_length=40, blank=True, db_index=True, help_text="Used to merge two spots at one mall")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    radius_m = models.PositiveIntegerField(default=120, validators=[MinValueValidator(30), MaxValueValidator(2000)])
+    geocoded_utc = models.DateTimeField(null=True, blank=True)
+    geocode_tries = models.PositiveSmallIntegerField(default=0)
+    next_geocode_utc = models.DateTimeField(null=True, blank=True)
+    created_utc = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["latitude", "longitude"], name="location_lat_lon")]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def title(self) -> str:
+        return (self.custom_name or self.poi_name or self.address
+                or f"{self.latitude:.5f}, {self.longitude:.5f}")
+
+
+class Visit(models.Model):
+    """One stop: a vehicle arrived at a location, stayed (timeline.MIN_STOP_S or longer) and left."""
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="visits")
+    location = models.ForeignKey(Location, null=True, blank=True, on_delete=models.SET_NULL, related_name="visits")
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    arrived_utc = models.DateTimeField()
+    departed_utc = models.DateTimeField(null=True, blank=True, help_text="Empty while the vehicle is still there")
+    last_seen_utc = models.DateTimeField(help_text="Last record that showed the vehicle standing here")
+
+    class Meta:
+        ordering = ["arrived_utc", "id"]
+        indexes = [models.Index(fields=["device", "arrived_utc"], name="visit_device_ts"),
+                   models.Index(fields=["location", "arrived_utc"], name="visit_location_ts")]
+
+
+class TripLog(models.Model):
+    """The drive between two visits, with its distance and a thinned route. Rewritten by tracking/timeline.py."""
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="trip_logs")
+    from_visit = models.ForeignKey(Visit, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    to_visit = models.ForeignKey(Visit, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    start_utc = models.DateTimeField()
+    end_utc = models.DateTimeField(help_text="Arrival, or the last record of a trip that is still going on")
+    ongoing = models.BooleanField(default=False)
+    distance_km = models.FloatField(default=0)
+    moving_s = models.PositiveIntegerField(default=0)
+    max_speed_kmh = models.PositiveIntegerField(default=0)
+    track = models.JSONField(default=list, blank=True, help_text="[[lat, lon], ...] thinned")
+
+    class Meta:
+        ordering = ["start_utc", "id"]
+        indexes = [models.Index(fields=["device", "start_utc"], name="triplog_device_ts")]
+
+
+class TimelineState(models.Model):
+    """How far tracking/timeline.py has read each vehicle's records."""
+    device = models.OneToOneField(Device, on_delete=models.CASCADE, related_name="timeline_state")
+    last_record_id = models.BigIntegerField(default=0)
+    cursor_utc = models.DateTimeField(null=True, blank=True, help_text="Device time of the newest record read")
+    caught_up = models.BooleanField(default=False)
+    settled = models.BooleanField(default=False, help_text="Nothing left that could change without new records")
+    updated_utc = models.DateTimeField(null=True, blank=True)

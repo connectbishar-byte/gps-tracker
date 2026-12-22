@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import alerts_views, api, dispatch, driverscore, fleet, incidents, maintenance, places, vehicledash
+from . import alerts_views, api, dispatch, driverscore, fleet, incidents, maintenance, places, timeline_views, vehicledash
 
 router = DefaultRouter()
 router.register("devices", api.DeviceViewSet, basename="device")
@@ -31,6 +31,9 @@ urlpatterns = [
     path("whatsapp/send-message/", alerts_views.api_send_message, name="api_whatsapp_send_message"),
     path("whatsapp/send-image-message/", alerts_views.api_send_image, name="api_whatsapp_send_image"),
     path("vehicles/<int:pk>/dashboard/", vehicledash.api_dashboard, name="api_vehicle_dashboard"),
+    path("timeline/", timeline_views.api_timeline, name="api_timeline"),
+    path("frequent-places/", timeline_views.api_frequent, name="api_frequent"),
+    path("locations/<int:pk>/", timeline_views.api_location, name="api_location"),
     path("driver-scores/", driverscore.api_scores, name="api_driver_scores"),
     path("driver-scores/<str:kind>/<int:pk>/", driverscore.api_sheet, name="api_driver_sheet"),
 ] + router.urls

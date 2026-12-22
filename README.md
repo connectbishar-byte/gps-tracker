@@ -231,6 +231,24 @@ the receiver, power the device and watch the terminal; it is registered automati
 CSV (My Maps or Excel) or GeoJSON; **Import** a KML / CSV / GeoJSON file back in. Users see their own places,
 staff see everyone's. REST API: `/api/v1/places/`.
 
+## Trips & visits — where the vehicle went
+
+**Trips & visits** (`/trips/`, left menu) shows a timeline next to a map. Pick a vehicle and dates (or Today, Yesterday,
+7 days, 30 days).
+
+* **Visits**: every stop of 5 minutes or longer, engine on or off, with the place name, arrival, departure and time
+  spent. Parking underground counts too: the GPS signal goes at the entrance and comes back at the exit.
+* **Trips** between them: start, end, distance, top speed. Click one to see its route.
+* **Frequent places**: ranked by visits, with total and average time and, where there is a clear habit, the usual day and hour.
+* **Pin** keeps a place under *Pinned* and *Saved places*; **Navigate** opens Google Maps directions to it.
+* **Rename** (staff) gives a place your own name for every past and future visit. Otherwise the name comes from the
+  geofence around it, or OpenStreetMap (one lookup per place, needs outbound HTTPS to `nominatim.openstreetmap.org`).
+* **Ask AI** passes a question to the assistant, which looks up trips and visits itself. **CSV** exports the list.
+
+The receiver updates trips and visits once a minute (`tracking/timeline.py`). The first run works through the stored
+history. They are kept for `FLEET_TIMELINE_RETENTION_DAYS` (730), longer than raw records. REST API:
+`/api/v1/timeline/`, `/api/v1/frequent-places/`, `/api/v1/locations/{id}/`.
+
 ## Geofences and WhatsApp alerts
 
 **Geofences** (left menu) is a map where admins draw zones: a **circle** (click the centre, then the edge) or a
@@ -428,7 +446,9 @@ A small animated robot sits in a corner of every page. Click it to open a chat p
 Admins configure it on **Settings → AI assistant**: on/off, name, position (any corner), who may use it, AI
 provider, answer style, greeting and extra instructions. Each user is limited to 30 questions per 10 minutes.
 What is sent to the AI provider: vehicle names, plates, groups and states, health findings and the visible page
-text. Never API keys or full IMEIs.
+text. For questions about journeys also the matching trips and visits (place names, addresses, coordinates in the
+directions links, times, driver names) and the user's pins. Never API keys or full IMEIs. The assistant can read this data
+and, when asked, pin a place for the user; it can change nothing else.
 
 ## Configuration
 
@@ -463,5 +483,4 @@ see `.env.example`. Key ones: `FLEET_DB_ENGINE` (`mssql` default, `sqlite` for a
 
 ## Not in Phase 1
 
-Multi-tenancy, billing, mobile apps, remote immobilisation, Codec 12 commands, CAN/OBD, AI features
-(geofences, trips, driver behaviour, alerts — roadmap).
+Multi-tenancy, billing, mobile apps, remote immobilisation, Codec 12 commands, CAN/OBD.
