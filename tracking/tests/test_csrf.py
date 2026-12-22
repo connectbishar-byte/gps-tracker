@@ -30,3 +30,12 @@ class CsrfFailureTests(TestCase):
         r = self.c.post("/account/password/", {})
         self.assertEqual(r.status_code, 403)
         self.assertContains(r, "This page had expired", status_code=403)
+
+
+class LoginPageTests(TestCase):
+    def test_page_markup_is_intact(self):
+        html = self.client.get("/login/").content.decode()
+        self.assertIn('<body class="login">', html)      # hides the side menu and top bar
+        self.assertIn('<main class="">', html)
+        self.assertEqual(html.count('addEventListener("pageshow"'), 1)
+        self.assertNotIn("<script", html[html.index("<title>"):html.index("</title>")])
