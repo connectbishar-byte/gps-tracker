@@ -12,9 +12,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as dt_tz
 
 from django.conf import settings
-from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
+
+from companies import tenancy
 
 from . import codec, fleet, geofence, io_dictionary as iod, rules
 from .models import AVLRecord, Connection, Device, IOValue, PortEvent, RawPacket
@@ -111,7 +112,7 @@ def ingest_frame(conn_id: int, device_id: int, imei: str, frame: bytes) -> Inges
     now = timezone.now()
     hx, trunc = _store_hex(frame)
 
-    with transaction.atomic():
+    with tenancy.atomic():
         device = Device.objects.select_for_update().get(pk=device_id)
         raw = RawPacket.objects.create(
             connection_id=conn_id, device=device, received_utc=now, hex=hx, size=len(frame), truncated=trunc,

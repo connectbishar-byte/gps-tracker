@@ -1,0 +1,14 @@
+{% extends "tracking/base.html" %}
+{% block title %}Users · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+{% include "tracking/_users_tabs.html" %}
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>User</th><th>Role</th><th>Vehicles they see</th><th>Last sign-in</th></tr></thead>
+  <tbody>{% for r in rows %}<tr class="{% if not r.u.is_active %}text-body-secondary{% endif %}">
+    <td>{% if r.editable %}<a href="{% url 'user_edit' r.u.pk %}"><b>{{ r.u.username }}</b></a>{% else %}<b>{{ r.u.username }}</b>{% endif %}
+      {% if r.u.pk == user.pk %}<span class="badge text-bg-light border">You</span>{% endif %}{% if not r.u.is_active %} <span class="badge text-bg-secondary">Cannot sign in</span>{% endif %}
+      <div class="small text-body-secondary">{{ r.u.get_full_name }}{% if r.u.email %}{% if r.u.get_full_name %} · {% endif %}{{ r.u.email }}{% endif %}</div></td>
+    <td>{{ r.role }}</td><td>{{ r.access }}</td>
+    <td class="small text-nowrap">{{ r.u.last_login|date:"d M Y H:i"|default:"Never" }}</td>
+  </tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "tracking/base.html" %}
+{% block title %}No access · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="card" style="max-width: 520px"><div class="card-body">
+  <h5><i class="bi bi-lock"></i> You do not have access to this page</h5>
+  <p class="mb-3">{% if what %}Your role does not include “{{ what }}”.{% else %}Your role does not include this page.{% endif %} Ask an administrator of {{ company.name|default:"your company" }} if you need it.</p>
+  <a class="btn btn-primary btn-sm" href="{% url 'dashboard' %}">Go to my start page</a>
+</div></div>
+{% endblock %}

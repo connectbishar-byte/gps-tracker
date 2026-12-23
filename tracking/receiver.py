@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextvars
 import ipaddress
 import logging
 import os
@@ -18,6 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 from django.conf import settings
 from django.db import close_old_connections
 from django.utils import timezone
+
+from companies import tenancy
 
 from . import codec, ingest, periodic
 
@@ -47,10 +50,11 @@ class Receiver:
 
     # -- helpers ---------------------------------------------------------
     async def run_db(self, fn, *args):
+        """Run fn on the database thread, in the database of the company this connection belongs to."""
         def job():
             close_old_connections()
             return fn(*args)
-        return await asyncio.get_running_loop().run_in_executor(self.db, job)
+        return await asyncio.get_running_loop().run_in_executor(self.db, contextvars.copy_context().run, job)
 
     def event(self, kind: str, remote: str, *, level: str = "info", imei: str = "", conn_id=None,
               packet_id=None, data: bytes = b"", message: str = "", size: int | None = None) -> None:
@@ -66,7 +70,7 @@ class Receiver:
         def job():
             close_old_connections()
             ingest.write_event(ev)
-        asyncio.get_running_loop().run_in_executor(self.db, job)
+        asyncio.get_running_loop().run_in_executor(self.db, contextvars.copy_context().run, job)
 
     async def send(self, writer, data: bytes, remote: str, imei: str, conn_id, message: str):
         writer.write(data)
@@ -120,9 +124,7 @@ class Receiver:
                 await self.run_db(beat)
                 await self.run_db(periodic.run)
                 if loops % 120 == 0:  # every ~10 minutes
-                    n = await self.run_db(ingest.prune_events, self.event_retention_hours)
-                    if n:
-                        log.info("pruned %d port events older than %d h", n, self.event_retention_hours)
+                    await self.run_db(tenancy.each, lambda: ingest.prune_events(self.event_retention_hours), "port log clean-up")
             except Exception:
                 log.exception("heartbeat failed")
             loops += 1
@@ -178,6 +180,16 @@ class Receiver:
                     if len(buf) > 64:
                         raise codec.ProtocolError("oversized handshake")
 
+            # From here on everything of this connection goes to the company that registered the tracker. Each
+            # connection is an asyncio task with a context of its own, so this does not touch the others.
+            # Unknown trackers are logged with the main company.
+            company, _known, unsure = await self.run_db(tenancy.company_for_imei, imei)
+            tenancy.activate(company)
+            if unsure and not _known:
+                reason = "a company database is not reachable"
+                self.event("error", remote, level="error", imei=imei,
+                           message="A company database is not reachable, so this tracker cannot be looked up; it will retry")
+                return
             conn_id, device_id, accepted = await self.run_db(ingest.open_connection, remote, imei, source)
             if not accepted:
                 log.warning("rejected unknown/disabled IMEI %s from %s", imei, remote)

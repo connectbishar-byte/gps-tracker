@@ -42,6 +42,8 @@ class Command(BaseCommand):
         parser.add_argument("--admin-password", default=os.environ.get("FLEET_DB_ADMIN_PASSWORD", ""))
         parser.add_argument("--admin-password-file", default="", help="env-style file with MSSQL_SA_PASSWORD=")
         parser.add_argument("--wait", type=int, default=0, help="Seconds to wait for SQL Server to accept logins")
+        parser.add_argument("--allow-companies", action="store_true",
+                            help="Let the app login create databases (role dbcreator), so companies can be added on the website")
         parser.add_argument("--reset-password", action="store_true", help="Set the app login password to FLEET_DB_PASSWORD")
 
     def handle(self, *args, **o):
@@ -99,8 +101,11 @@ class Command(BaseCommand):
             self.stdout.write(f"Password reset for login {user}")
         else:
             self.stdout.write(f"Login {user} exists")
+        if o["allow_companies"]:
+            cur.execute(f"ALTER SERVER ROLE dbcreator ADD MEMBER [{user}]")
+            self.stdout.write(f"Login {user} may create databases (one per company)")
         cur.execute(f"USE [{name}]")
         if not cur.execute("SELECT 1 FROM sys.database_principals WHERE name = ?", user).fetchone():
             cur.execute(f"CREATE USER [{user}] FOR LOGIN [{user}]")
         cur.execute(f"ALTER ROLE db_owner ADD MEMBER [{user}]")
-        self.stdout.write(self.style.SUCCESS(f"Login {user} is db_owner of {name} (no server-level permissions)"))
+        self.stdout.write(self.style.SUCCESS(f"Login {user} is db_owner of {name} "))

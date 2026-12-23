@@ -27,12 +27,13 @@
     <div class="card">
       <div class="card-header">Register a device</div>
       <div class="card-body">
-        {% if user.is_staff %}
+        {% if can.devices.manage %}
         <form method="post">{% csrf_token %}
           {% for f in form %}
             <div class="mb-2">
               {% if f.field.widget.input_type == 'checkbox' %}
                 <div class="form-check">{{ f }} <label class="form-check-label small" for="{{ f.id_for_label }}">{{ f.label }}</label></div>
+              {% elif f.field.widget.input_type == 'select' %}<label class="form-label small mb-0" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
               {% else %}
                 <label class="form-label small mb-0" for="{{ f.id_for_label }}">{{ f.label }}</label>
                 <input class="form-control form-control-sm" name="{{ f.html_name }}" id="{{ f.id_for_label }}" value="{{ f.value|default_if_none:'' }}" {% if f.field.required %}required{% endif %}>
@@ -43,7 +44,7 @@
           <button class="btn btn-sm btn-primary">Register</button>
         </form>
         <div class="small text-muted mt-2">The IMEI allow-list identifies devices; it is not cryptographic authentication. Use a controlled test network or carrier restrictions.</div>
-        {% else %}<div class="text-muted small">Only staff users can register devices.</div>{% endif %}
+        {% else %}<div class="text-muted small">Your role cannot register devices.</div>{% endif %}
       </div>
     </div>
   </div>

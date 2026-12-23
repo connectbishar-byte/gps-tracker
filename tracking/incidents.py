@@ -19,16 +19,18 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from companies import tenancy
+
+from . import access
+from .access import can
 from .models import AlertRule, Incident, IncidentNote
 
 log = logging.getLogger("fleet.incidents")
@@ -136,7 +138,7 @@ def auto_escalate(now=None) -> int:
     n = 0
     for inc in Incident.objects.filter(status="open", escalated_utc__isnull=True, rule__escalate_after_min__gt=0).select_related("rule"):
         if now - inc.opened_utc >= timedelta(minutes=inc.rule.escalate_after_min):
-            with transaction.atomic():
+            with tenancy.atomic():
                 escalate(inc, "system", auto=True)
             n += 1
     return n
@@ -166,7 +168,7 @@ def incidents_page(request):
     stats["median_ack_min"] = round(mins[len(mins) // 2], 1) if mins else None
     return render(request, "tracking/incidents.html", {
         "nav": "incidents", "incidents": qs[:300], "show": show, "stats": stats, "open_count": open_count(),
-        "has_rules": AlertRule.objects.filter(create_incident=True).exists(), "can_edit": request.user.is_staff,
+        "has_rules": AlertRule.objects.filter(create_incident=True).exists(), "can_edit": can(request.user, "alerts.manage"),
     })
 
 
@@ -174,8 +176,10 @@ def incidents_page(request):
 def incident_page(request, pk):
     inc = get_object_or_404(Incident.objects.select_related("device", "driver", "rule", "alert"), pk=pk)
     if request.method == "POST":
+        if not can(request.user, "incidents.manage"):
+            return access.denied(request, "incidents.manage")
         user, act, text = request.user.get_username(), request.POST.get("action"), request.POST.get("text", "").strip()
-        with transaction.atomic():
+        with tenancy.atomic():
             inc = Incident.objects.select_for_update().get(pk=pk)
             if act == "ack":
                 acknowledge(inc, user, text)
@@ -221,7 +225,7 @@ class IncidentViewSet(viewsets.ReadOnlyModelViewSet):
     """Incidents, newest first. ?status=open|acknowledged|escalated|closed, ?open=1, ?device=<id>.
     POST /{id}/action/ {"action": "ack|escalate|comment|close|reopen", "text": "...", "resolution": "..."}."""
     serializer_class = IncidentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [access.Needs("incidents.manage")]
 
     def get_queryset(self):
         qs = Incident.objects.select_related("device", "driver").prefetch_related("notes")
@@ -243,7 +247,7 @@ class IncidentViewSet(viewsets.ReadOnlyModelViewSet):
                "close": lambda: close(inc, user, request.data.get("resolution", "other"), text)}
         if act not in fns:
             return Response({"detail": "action must be one of " + ", ".join(fns)}, status=400)
-        with transaction.atomic():
+        with tenancy.atomic():
             fns[act]()
         inc.refresh_from_db()
         return Response(IncidentSerializer(inc).data)

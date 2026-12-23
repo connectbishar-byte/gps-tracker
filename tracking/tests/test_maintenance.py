@@ -5,7 +5,7 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
 
-from tracking import maintenance
+from tracking import maintenance, reports
 from tracking.models import Device, Expense, MaintenancePlan, WorkOrder
 from tracking.tests.test_fleet import send
 from tracking.simulator import make_record
@@ -86,7 +86,7 @@ class PageTests(TestCase):
 
     def test_reports(self):
         Expense.objects.create(device=self.v, category="toll", amount=Decimal("8"))
-        for kind, _ in maintenance.REPORTS:
+        for kind in reports.REPORTS:
             r = self.c.get(f"/reports/?report={kind}")
             self.assertEqual(r.status_code, 200, kind)
             r = self.c.get(f"/reports/?report={kind}&format=csv")

@@ -8,6 +8,7 @@ or a manual run.
 """
 from django.core.management.base import BaseCommand
 
+from companies import tenancy
 from tracking import fleet
 
 
@@ -18,6 +19,13 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true")
 
     def handle(self, *args, **opts):
+        for company in ([tenancy.current()] if tenancy.current() else tenancy.ready_companies()):
+            if company is not None and not company.is_host:
+                self.stdout.write(f"--- {company.name}")
+            with tenancy.use(company):
+                self.send(opts)
+
+    def send(self, opts):
         from tracking import maintenance
         res = fleet.send_reminders(dry_run=opts["dry_run"])
         self.stdout.write(f"{res['count']} document(s). {res['detail']}")

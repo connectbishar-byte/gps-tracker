@@ -3,7 +3,7 @@ import threading
 import time
 
 from django.conf import settings
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from tracking import codec
 from tracking.simulator import DEFAULT_ROUTE, DeviceClient, SimState, make_record, step_route

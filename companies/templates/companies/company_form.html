@@ -1,0 +1,25 @@
+{% extends "tracking/base.html" %}
+{% block title %}{% if c %}{{ c.name }}{% else %}Add company{% endif %} · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-3">
+  <a href="{% url 'companies' %}" class="btn btn-sm btn-outline-secondary" aria-label="Back"><i class="bi bi-arrow-left"></i></a>
+  <h5 class="m-0">{% if c %}{{ c.name }}{% else %}Add company{% endif %}</h5>
+</div>
+<form method="post" class="card" style="max-width: 860px">{% csrf_token %}
+  <div class="card-body">
+    {% for e in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ e }}</div>{% endfor %}
+    <div class="row g-3">{% for f in form.company_fields %}{% include "tracking/_fleet_field.html" with f=f %}{% endfor %}</div>
+    {% if form.admin_fields %}<h6 class="mt-4 mb-1">First administrator of this company</h6>
+    <p class="small text-body-secondary">They sign in at the company's own address and add the other users themselves.</p>
+    <div class="row g-3">{% for f in form.admin_fields %}{% include "tracking/_fleet_field.html" with f=f %}{% endfor %}</div>{% endif %}
+  </div>
+  <div class="card-footer"><button class="btn btn-primary btn-sm"><i class="bi bi-check2"></i> {% if c %}Save{% else %}Add company and create its database{% endif %}</button></div>
+</form>
+{% if not c %}<script>
+(function () { // suggest a code from the name
+  const n = document.getElementById("id_name"), s = document.getElementById("id_slug"); let own = !!s.value;
+  s.addEventListener("input", () => { own = true; });
+  n.addEventListener("input", () => { if (!own) s.value = n.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30); });
+})();
+</script>{% endif %}
+{% endblock %}

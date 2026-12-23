@@ -1,5 +1,5 @@
 """
-Full backup of the SQL Server database to a .bak file.
+Full backup of the SQL Server database, and of every company's database, to .bak files.
 
 The path is as seen by the SQL Server process. With the Docker SQL Server from
 deploy/hostinger/install_sqlserver.sh, /var/opt/mssql/backup inside the container is
@@ -15,6 +15,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from companies.models import Company
+
 
 class Command(BaseCommand):
     help = "BACKUP DATABASE to a .bak file on the SQL Server host."
@@ -25,7 +27,19 @@ class Command(BaseCommand):
     def handle(self, *args, **o):
         if connection.vendor != "microsoft":
             raise CommandError("Database is not SQL Server.")
-        name = settings.DATABASES["default"]["NAME"]
+        names = [settings.DATABASES["default"]["NAME"]]
+        names += Company.objects.filter(is_host=False, status="ready").values_list("db_name", flat=True)
+        failed = []
+        for name in names:
+            try:
+                self.backup(name, o)
+            except Exception as exc:  # noqa: BLE001 - back up the other companies first
+                self.stderr.write(self.style.ERROR(f"{name}: {exc}"))
+                failed.append(name)
+        if failed:
+            raise CommandError("Not backed up: " + ", ".join(failed))
+
+    def backup(self, name, o):
         sep = "\\" if "\\" in o["dir"] else "/"
         path = f"{o['dir'].rstrip(sep)}{sep}{name}-{datetime.now():%Y%m%d-%H%M%S}.bak"
         sql = f"BACKUP DATABASE [{name}] TO DISK = %s WITH INIT, CHECKSUM, NAME = %s"

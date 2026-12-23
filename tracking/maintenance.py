@@ -18,8 +18,6 @@ median is flagged "check" — a suspected anomaly to look at, never a confirmed 
 """
 from __future__ import annotations
 
-import csv
-import io
 import logging
 import statistics
 from datetime import timedelta
@@ -32,10 +30,11 @@ from django.db.models import Count, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 
 from . import fleet
-from .models import AlertEvent, Device, Driver, Expense, Incident, MaintenancePlan, WorkOrder
+from .access import Needs, can
+from .models import AlertEvent, Device, Driver, Expense, MaintenancePlan, WorkOrder
 
 log = logging.getLogger("fleet.maintenance")
 ANOMALY_FACTOR = 1.3
@@ -240,7 +239,7 @@ def maintenance_page(request):
     costs = (Expense.objects.filter(date__gte=month).values("category").annotate(total=Sum("amount")).order_by("-total"))
     cat = dict(Expense.CATEGORIES)
     ctx = {
-        "nav": "maintenance", "tab": request.GET.get("tab", "due"), "can_edit": request.user.is_staff,
+        "nav": "maintenance", "tab": request.GET.get("tab", "due"), "can_edit": can(request.user, "maintenance.manage"),
         "due": [r for r in plans if r["state"] in ("due", "overdue") and r["p"].active], "plans": plans,
         "orders": WorkOrder.objects.select_related("device", "plan")[:300],
         "expenses": Expense.objects.select_related("device", "driver")[:300],
@@ -261,7 +260,7 @@ def _edit(request, model, form_cls, pk, title, tab, initial_from_get=("device",)
                 initial[k] = int(request.GET[k])
     form = form_cls(request.POST or None, instance=obj, initial=initial)
     if request.method == "POST":
-        if not request.user.is_staff:
+        if not can(request.user, "maintenance.manage"):
             return HttpResponse(status=403)
         if request.POST.get("delete") and obj:
             obj.delete()
@@ -277,7 +276,7 @@ def _edit(request, model, form_cls, pk, title, tab, initial_from_get=("device",)
             messages.success(request, "Saved.")
             return redirect(f"/maintenance/?tab={tab}")
     return render(request, "tracking/maintenance_form.html", {"nav": "maintenance", "form": form, "obj": obj,
-                                                              "title": title, "tab": tab, "can_edit": request.user.is_staff})
+                                                              "title": title, "tab": tab, "can_edit": can(request.user, "maintenance.manage")})
 
 
 @login_required
@@ -296,19 +295,14 @@ def expense_edit(request, pk=None):
 
 
 # ---------------------------------------------------------------------------
-# Reports (FLT-06)
+# Reports (FLT-06): the figures; the page is tracking/reports.py
 # ---------------------------------------------------------------------------
-REPORTS = [("utilization", "Utilization, mileage and idle time"), ("trips", "Trips"), ("costs", "Costs"),
-           ("maintenance", "Maintenance"), ("availability", "Device availability")]
-
-
 def _hours(s):
     return round((s or 0) / 3600, 2)
 
 
-def report_data(kind, start, end, d_from, d_to) -> tuple[list[str], list[list]]:
+def report_data(kind, start, end, d_from, d_to, vehicles) -> tuple[list[str], list[list]]:
     from . import driverscore as ds
-    vehicles = list(Device.objects.exclude(model="SIMULATOR"))
     days = (d_to - d_from).days + 1
     if kind in ("utilization", "trips"):
         cfg = ds.get_config()
@@ -358,7 +352,7 @@ def report_data(kind, start, end, d_from, d_to) -> tuple[list[str], list[list]]:
                 "Downtime h", "Ref."]
         rows = [[w.device.name, w.title, w.plan.name if w.plan else "", w.get_status_display(), w.scheduled or "",
                  w.completed or "", w.odometer_km or "", w.vendor, w.cost or "", w.downtime_hours or "", w.reference]
-                for w in WorkOrder.objects.select_related("device", "plan").filter(created_utc__lt=end)
+                for w in WorkOrder.objects.select_related("device", "plan").filter(created_utc__lt=end, device__in=vehicles)
                 .exclude(completed__lt=d_from).order_by("device__name", "scheduled")]
         return head, rows
     if kind == "availability":
@@ -380,34 +374,9 @@ def report_data(kind, start, end, d_from, d_to) -> tuple[list[str], list[list]]:
     return [], []
 
 
-@login_required
-def reports_page(request):
-    from .driverscore import _range_ctx
-    d_from, d_to, start, end, rctx = _range_ctx(request)
-    kind = request.GET.get("report", "utilization")
-    if kind not in dict(REPORTS):
-        kind = "utilization"
-    head, rows = report_data(kind, start, end, d_from, d_to)
-    if request.GET.get("format") == "csv":
-        buf = io.StringIO()
-        w = csv.writer(buf)
-        w.writerow([f"{dict(REPORTS)[kind]} · {d_from} to {d_to}"])
-        w.writerow(head)
-        w.writerows(rows)
-        resp = HttpResponse("﻿" + buf.getvalue(), content_type="text/csv; charset=utf-8")
-        resp["Content-Disposition"] = f'attachment; filename="{kind}-{d_from:%Y%m%d}-{d_to:%Y%m%d}.csv"'
-        return resp
-    return render(request, "tracking/reports.html", {"nav": "reports", "reports": REPORTS, "kind": kind,
-                                                     "kind_label": dict(REPORTS)[kind], "head": head, "rows": rows, **rctx})
-
-
 # ---------------------------------------------------------------------------
 # REST API
 # ---------------------------------------------------------------------------
-class StaffWriteOrReadOnly(fleet.StaffWriteOrReadOnly):
-    pass
-
-
 class PlanSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
 
@@ -446,14 +415,14 @@ class PlanViewSet(viewsets.ModelViewSet):
     """Maintenance plans with their due status (km / days left)."""
     queryset = MaintenancePlan.objects.select_related("device")
     serializer_class = PlanSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("maintenance.manage")]
     pagination_class = None
 
 
 class WorkOrderViewSet(viewsets.ModelViewSet):
     """Work orders. ?device=<id>, ?status=planned|in_progress|done|cancelled."""
     serializer_class = WorkOrderSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("maintenance.manage")]
 
     def get_queryset(self):
         qs = WorkOrder.objects.all()
@@ -468,7 +437,7 @@ class WorkOrderViewSet(viewsets.ModelViewSet):
 class ExpenseViewSet(viewsets.ModelViewSet):
     """Expenses. ?device=<id>, ?category=fuel, ?from=YYYY-MM-DD, ?to=YYYY-MM-DD."""
     serializer_class = ExpenseSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("maintenance.manage")]
 
     def get_queryset(self):
         qs = Expense.objects.all()

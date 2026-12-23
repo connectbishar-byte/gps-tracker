@@ -89,6 +89,6 @@
 </div>
 <div class="small text-body-secondary">Weights in use: harsh acceleration {{ s.cfg.w_harsh_accel }}, braking {{ s.cfg.w_harsh_brake }}, cornering {{ s.cfg.w_harsh_turn }} points per event per 100 km (minimum {{ s.cfg.min_km }} km);
   over speeding {{ s.cfg.w_overspeed }} per % of driving time above {{ s.cfg.speed_limit_kmh }} km/h; idling {{ s.cfg.w_idling }} per % above {{ s.cfg.idle_allow_pct }} %; crash {{ s.cfg.w_crash }} each.
-  {% if user.is_staff %}<a class="no-print" href="{% url 'drivers' %}?{{ qs }}#driverscore">Change weights</a>{% endif %}</div>
+  {% if can.settings.manage %}<a class="no-print" href="{% url 'drivers' %}?{{ qs }}#driverscore">Change weights</a>{% endif %}</div>
 {% endwith %}{% endblock %}
 {% block scripts %}{% include "tracking/_ds_print.html" %}{% if auto_print %}<script>window.addEventListener("load", () => setTimeout(dsPrint, 300));</script>{% endif %}{% endblock %}

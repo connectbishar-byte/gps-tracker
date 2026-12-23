@@ -4,7 +4,7 @@ Delete stored data older than each vehicle's retention period (Device.retention_
 For each vehicle: parameters (tracking_iovalue), records (tracking_avlrecord), raw packets and
 connections older than its retention are deleted in small batches, so SQL Server's log and locks stay
 small and the receiver keeps writing while it runs. Traffic that belongs to no vehicle (rejected or
-unknown IMEIs) uses FLEET_DEFAULT_RETENTION_DAYS. Port-terminal events have their own, shorter
+unknown IMEIs) uses FLEET_DEFAULT_RETENTION_DAYS. Runs for every company; for one of them use `manage.py for_company <code> purge_data`. Port-terminal events have their own, shorter
 retention (FLEET_PORT_LOG_RETENTION_HOURS) and are pruned too.
 
     python manage.py purge_data                 # run once (the daily systemd timer does this)
@@ -20,6 +20,7 @@ from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from companies import tenancy
 from tracking import ingest, timeline
 from tracking.models import AlertEvent, AVLRecord, Connection, Device, GeofenceEvent, IOValue, RawPacket, WhatsAppMessage
 
@@ -48,8 +49,23 @@ class Command(BaseCommand):
         parser.add_argument("--loop-hours", type=float, default=0, help="Repeat every N hours (0 = run once)")
 
     def handle(self, *args, **o):
+        failed = None
         while True:
-            self.run_once(o)
+            if tenancy.current() is not None or o["device"]:
+                self.run_once(o)
+            else:
+                for company in tenancy.ready_companies():
+                    if company is not None and not company.is_host:
+                        self.stdout.write(f"--- {company.name}")
+                    with tenancy.use(company):
+                        try:
+                            self.run_once(o)
+                        except Exception as exc:  # noqa: BLE001 - the other companies must still be purged
+                            self.stderr.write(self.style.ERROR(f"{company or 'Main company'}: {exc}"))
+                            if company is None or company.is_host:
+                                failed = exc
+                if failed and not o["loop_hours"]:
+                    raise failed
             if not o["loop_hours"]:
                 return
             time.sleep(o["loop_hours"] * 3600)

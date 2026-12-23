@@ -13,8 +13,10 @@ history tables are not loaded into memory and SQL Server's 2100-parameter limit 
 """
 from __future__ import annotations
 
-from django.db import router, transaction
+from django.db import router
 from django.db.models import Q
+
+from companies import tenancy
 
 from .models import (AlertEvent, AlertRuleState, AVLRecord, Connection, Device, GeofenceEvent, GeofenceState, IOValue,
                      PortEvent, RawPacket, SavedPlace, TestRun, TimelineState, TripLog, Visit)
@@ -51,7 +53,7 @@ def _run(plan, dry_run: bool) -> dict[str, int]:
     counts = {label: qs.count() for label, qs in plan}
     if dry_run:
         return counts
-    with transaction.atomic():
+    with tenancy.atomic():
         plan = list(plan)
         label, events = plan.pop(0)
         counts[label] = _raw_delete(events)

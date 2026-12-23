@@ -6,9 +6,8 @@ Authentication: the same user accounts as the web UI.
   * Scripts / other systems: POST /api/v1/auth/token/ {"username", "password"} -> {"token"},
     then send the header `Authorization: Token <token>`.
 Roles:
-  * any signed-in user: read devices, records, connections, receiver status
-  * raw-data users (staff, superusers or members of the "raw_data" group): raw packets and the port event stream
-  * staff users: create/edit devices and run connectivity tests
+  * what a user can read and change follows the user's role and vehicle access (tracking/access.py)
+  * each company has its own database; the token says which one (company.key), the main company's tokens are plain keys
 Interactive documentation: /api/docs/ (Swagger UI) and /api/redoc/.
 """
 from __future__ import annotations
@@ -16,7 +15,6 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.conf import settings
-from django.contrib.auth import authenticate
 from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -25,12 +23,18 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serial
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import codec, telemetry
+from companies import tenancy
+
+from companies import signin
+
+from . import scope
+from .access import Needs, audit, can, permissions_of, role_name
 from .models import AVLRecord, Connection, Device, IOValue, PortEvent, RawPacket, TestRun, mask_imei
 from .views import can_view_raw, device_status, receiver_status
 
@@ -39,19 +43,10 @@ from .views import can_view_raw, device_status, receiver_status
 # Permissions
 # ---------------------------------------------------------------------------
 class CanViewRaw(permissions.BasePermission):
-    message = "Raw data needs a staff account or membership of the 'raw_data' group."
+    message = "Your role does not include raw data."
 
     def has_permission(self, request, view):
         return can_view_raw(request.user)
-
-
-class StaffWriteOrReadOnly(permissions.BasePermission):
-    message = "Only staff users can change this."
-
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        return request.method in permissions.SAFE_METHODS or request.user.is_staff
 
 
 def _dt(value: str | None, name: str):
@@ -76,11 +71,26 @@ class UserSerializer(serializers.Serializer):
     is_superuser = serializers.BooleanField()
     can_view_raw = serializers.SerializerMethodField()
 
+    role = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
+    company = serializers.SerializerMethodField()
+
+    def get_role(self, user) -> str:
+        return role_name(user)
+
+    def get_permissions(self, user) -> list[str]:
+        return sorted(permissions_of(user))
+
+    def get_company(self, user) -> str:
+        return getattr(tenancy.current(), "slug", "")
+
     def get_can_view_raw(self, user) -> bool:
         return can_view_raw(user)
 
 
 class LoginSerializer(serializers.Serializer):
+    company = serializers.CharField(required=False, allow_blank=True,
+                                    help_text="Company code; only needed when the username exists in several companies")
     username = serializers.CharField()
     password = serializers.CharField(style={"input_type": "password"}, trim_whitespace=False)
 
@@ -101,11 +111,16 @@ class TokenView(APIView):
     def post(self, request):
         s = LoginSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        user = authenticate(request, username=s.validated_data["username"], password=s.validated_data["password"])
-        if user is None or not user.is_active:
-            return Response({"detail": "Invalid username or password."}, status=status.HTTP_401_UNAUTHORIZED)
-        token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": UserSerializer(user).data})
+        try:
+            company, user = signin.find(request, s.validated_data["username"], s.validated_data["password"],
+                                        s.validated_data.get("company", ""))
+        except signin.SignInError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+        with tenancy.use(company), scope.use(None):
+            token, _ = Token.objects.get_or_create(user=user)
+            key = token.key if company is None or company.is_host else f"{company.slug}.{token.key}"
+            audit(request, "login", "REST API token", user=user.get_username())
+            return Response({"token": key, "user": UserSerializer(user).data})
 
     @extend_schema(request=None, responses={204: None})
     def delete(self, request):
@@ -141,12 +156,14 @@ class DeviceSerializer(serializers.ModelSerializer):
         value = value.strip()
         if not value.isdigit() or not 14 <= len(value) <= 17:
             raise serializers.ValidationError("IMEI must be 14-17 digits (normally 15).")
+        if tenancy.imei_taken_elsewhere(value):
+            raise serializers.ValidationError("This tracker is already registered on this system.")
         return value
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
         req = self.context.get("request")
-        if not (req and req.user.is_staff):
+        if not (req and can(req.user, "devices.manage")):
             data["imei"] = mask_imei(obj.imei)
         return data
 
@@ -168,7 +185,7 @@ class DeviceViewSet(viewsets.ModelViewSet):
     """Registered trackers. Only enabled IMEIs on this list are accepted by the TCP receiver."""
     queryset = Device.objects.all()
     serializer_class = DeviceSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("devices.manage")]
     pagination_class = None
 
     @extend_schema(parameters=[
@@ -467,9 +484,11 @@ class TestRunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.
     serializer_class = TestRunSerializer
 
     @extend_schema(request=RunTestSerializer, responses=TestRunSerializer)
-    @action(detail=False, methods=["post"], permission_classes=[permissions.IsAdminUser])
+    @action(detail=False, methods=["post"], permission_classes=[Needs("devices.manage")])
     def run(self, request):
         """Run the protocol self-test against a receiver (staff only). Takes a few seconds."""
+        if not tenancy.is_host():
+            raise PermissionDenied("Only the main company can run the self-test.")
         from .simulator import run_connectivity_suite
         from . import cleanup
         s = RunTestSerializer(data=request.data)

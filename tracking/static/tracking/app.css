@@ -137,7 +137,6 @@ body { background: var(--bg); color: var(--ink); font-family: "Segoe UI", system
 .table-sm td, .table-sm th { font-size: 13px; vertical-align: middle; }
 .step-ok { color: var(--moving); } .step-fail { color: var(--parked); }
 code.cmd { display: block; background: #0f172a; border: 1px solid var(--line); color: #e2e8f0; padding: 8px 10px; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
-.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--rail), #0b5563); }
 body.login .rail, body.login .topbar { display: none; }
 body.login .shell { margin-left: 0; }
 @media (max-width: 900px) { .vpanel { width: 100%; max-height: 45vh; } .live-wrap { flex-direction: column; } }
@@ -183,7 +182,7 @@ body.login .shell { margin-left: 0; }
 }
 .login-theme { position: fixed; top: 14px; right: 14px; z-index: 10; }
 @media (max-width: 700px) {
-  .topbar .clock, .topbar .env-badge, .topbar .rx-pill { display: none; }
+  .topbar .clock, .topbar .env-badge, .topbar .rx-pill, .topbar .company-name { display: none; }
   .topbar { padding: 0 10px; }
 }
 
@@ -347,3 +346,23 @@ body.embed .live-wrap, body.embed .places-wrap { min-height: 100vh; }
 .rule-checks { max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
 .wa-log summary { cursor: pointer; list-style: none; }
 .wa-json { background: #0f172a; color: #e2e8f0; padding: 8px 10px; border-radius: 8px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; margin-bottom: 4px; }
+
+/* Users, roles, categories, company */
+.company-name { font-size: 13px; color: #cbd5e1; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat { display: inline-flex; align-items: center; gap: 6px; }
+.cat i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.ticks { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.ticks.tall { max-height: 420px; }
+.report-table td { white-space: nowrap; }
+.report-table th { vertical-align: bottom; }
+.report-table td.long { white-space: normal; min-width: 150px; max-width: 420px; overflow-wrap: anywhere; }
+.report-table tfoot th { border-top: 2px solid var(--line); }
+@media print {
+  .card.report { break-inside: auto; border: 0; box-shadow: none; }
+  .report-table table { font-size: 7.5pt; }
+  .report-table td { padding: 2px 4px; }
+  .report-table tfoot { display: table-row-group; }  /* the total once, at the end */
+  .report-table tr { break-inside: avoid; }
+  .report-facts { --bs-gutter-x: 6px; }
+  .report-facts .col { flex: 0 0 auto; width: 16.66%; }
+}

@@ -36,7 +36,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -46,6 +46,7 @@ from django.views.decorators.http import require_POST
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .access import can, needs
 from .models import AVLRecord, Device, IntegrationSetting, IOValue, SavedPlace
 from .xlsx import Cell, Sheet, workbook
 
@@ -448,7 +449,7 @@ def subjects_for(user):
     User = get_user_model()
     ids = SavedPlace.objects.filter(kind="trip", owner__isnull=False).values_list("owner_id", flat=True).distinct()
     drivers = User.objects.filter(pk__in=ids).order_by("username")
-    if not user.is_staff:
+    if not can(user, "drive.manage"):
         drivers = drivers.filter(pk=user.pk)
     return vehicles, list(drivers)
 
@@ -617,7 +618,7 @@ def drivers_page(request):
                 "fleet_avg": round(sum(scored) / len(scored)) if scored else None,
                 "fleet_rating": rating_for(round(sum(scored) / len(scored)), cfg) if scored else "",
                 "counts": {k: sum(1 for s in rows if s["result"]["rating"] == k) for k in RATINGS}})
-    if request.user.is_staff:
+    if can(request.user, "settings.manage"):
         ctx.update(settings_context())
     return render(request, "tracking/drivers.html", ctx)
 
@@ -626,7 +627,7 @@ def _subject(request, kind, pk):
     if kind == "vehicle":
         return get_object_or_404(Device, pk=pk)
     if kind == "user":
-        if not (request.user.is_staff or request.user.pk == pk):
+        if not (can(request.user, "drive.manage") or request.user.pk == pk):
             raise Http404
         return get_object_or_404(get_user_model(), pk=pk)
     raise Http404
@@ -646,16 +647,15 @@ def driver_sheet(request, kind, pk):
     vehicles, drivers = subjects_for(request.user)
     ctx.update({"nav": "drivers", "s": s, "harsh_note": _harsh_note(s["notes"]), "vehicles": vehicles,
                 "drivers": drivers, "auto_print": request.GET.get("print") == "1"})
-    if request.user.is_staff:
+    if can(request.user, "settings.manage"):
         ctx.update(settings_context())
     return render(request, "tracking/driver_sheet.html", ctx)
 
 
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def driver_settings(request):
     if request.POST.get("reset"):

@@ -1,0 +1,29 @@
+{% extends "tracking/base.html" %}
+{% block title %}Companies · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="m-0 me-auto"><i class="bi bi-buildings"></i> Companies</h5>
+  {% if can.reports.view %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'reports' %}?report=companies"><i class="bi bi-file-earmark-bar-graph"></i> Report</a>{% endif %}
+  <a class="btn btn-primary btn-sm" href="{% url 'company_new' %}"><i class="bi bi-plus-lg"></i> Add company</a>
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Company</th><th>Status</th><th class="text-end">Users</th><th class="text-end">Vehicles</th><th class="text-end">Online</th><th>Last data</th><th>Sign-in address</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td><a href="{% url 'company_edit' r.c.pk %}"><b>{{ r.c.name }}</b></a>{% if r.c.is_host %} <span class="badge text-bg-secondary">Main</span>{% endif %}<div class="small text-body-secondary">Code {{ r.c.slug }}</div></td>
+    <td>{% if not r.c.active %}<span class="badge text-bg-secondary">Suspended</span>
+      {% elif r.stats.error %}<span class="badge text-bg-danger">Database error</span><div class="small">{{ r.stats.error }}</div>
+      {% elif r.c.status == 'ready' %}<span class="badge text-bg-success">Ready</span>
+      {% elif r.c.status == 'creating' and not r.stuck %}<span class="spinner-border spinner-border-sm"></span> <span class="small">Setting up the database</span>
+      {% else %}<span class="badge text-bg-danger">Setup failed</span>{% endif %}</td>
+    <td class="text-end">{{ r.stats.users|default_if_none:"" }}</td><td class="text-end">{{ r.stats.vehicles|default_if_none:"" }}</td><td class="text-end">{{ r.stats.online|default_if_none:"" }}</td>
+    <td class="small text-nowrap">{{ r.stats.last|date:"d M Y H:i" }}</td>
+    <td class="small"><a href="{{ r.address }}">{{ r.address }}</a></td>
+    <td class="text-end"><a class="btn btn-outline-secondary btn-sm text-nowrap" href="{% url 'company_login_screen' r.c.pk %}"><i class="bi bi-image"></i> Sign-in screen</a></td>
+  </tr>
+  {% if r.c.status == 'failed' or r.stuck %}<tr><td colspan="8">
+    <pre class="small mb-2" style="white-space: pre-wrap">{{ r.c.status_detail|default:"The setup did not finish." }}</pre>
+    <form method="post" action="{% url 'company_retry' r.c.pk %}">{% csrf_token %}<button class="btn btn-outline-primary btn-sm"><i class="bi bi-arrow-repeat"></i> Try again</button></form></td></tr>{% endif %}
+  {% endfor %}</tbody></table></div></div>
+<p class="small text-body-secondary mt-3">Each company has its own database with its own vehicles, users and settings. Nobody in one company can see another company.</p>
+{% if creating %}<script>setTimeout(() => location.reload(), 4000);</script>{% endif %}
+{% endblock %}

@@ -28,6 +28,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from . import integrations
+from .access import can, role_name
 from .models import Connection, Device, IntegrationSetting, RawPacket, TestRun
 
 log = logging.getLogger("fleet.assistant")
@@ -117,7 +118,7 @@ def can_use(user, cfg=None) -> bool:
     cfg = cfg or get_config()
     if not (cfg["enabled"] and user and user.is_authenticated):
         return False
-    return cfg["audience"] == "all" or user.is_staff or user.is_superuser
+    return cfg["audience"] == "all" or can(user, "settings.manage")
 
 
 def ai_status(cfg=None) -> dict:
@@ -174,7 +175,7 @@ PAGES = {
         "tips": ["Pick a vehicle and dates (or Today, Yesterday, 7 days, 30 days); click a trip to see its route.",
                  "Pin a place to keep it under Pinned; Navigate opens Google Maps directions to it.",
                  "Frequent places ranks where the vehicle goes most, with the usual day and hour.",
-                 "Staff can rename a place, or press Find name for suggestions from the map and the AI; the name is used for every visit there.",
+                 "With permission you can rename a place, or press Find name for suggestions from the map and the AI; the name is used for every visit there.",
                  "A stop at a place or geofence named Home is shown as idle time at home."],
         "ask": ["Where did the vehicles go today?", "Which places are visited most this month?",
                 "How long was the longest stop this week?"],
@@ -240,12 +241,37 @@ PAGES = {
     },
     "reports": {
         "title": "Reports",
-        "about": "Fleet reports for a date range: utilization, mileage and idle time, trips with drivers, costs, "
-                 "maintenance and device availability. Each downloads as CSV; Print saves a PDF.",
-        "tips": ["Pick the report and the dates, then Show. CSV opens in Excel.",
+        "about": "Reports for a date range, category and vehicle: every trip, daily summary, stops, position log, costs, "
+                 "alerts, users and who can see which vehicle. Each downloads as Excel or CSV; Print saves a PDF.",
+        "tips": ["Vehicle tracking lists every trip with its driver, places, distance, speeds and the time stopped afterwards.",
+                 "The position log needs one vehicle to be picked.",
                  "Utilization % is the share of days in the range the vehicle made at least one trip.",
                  "Availability % is the share of hours in which the tracker sent data."],
-        "ask": ["Which vehicle idled the most last week?"],
+        "ask": ["Which vehicle idled the most last week?", "How do I get a tracking report for one vehicle?"],
+    },
+    "users": {
+        "title": "Users and roles",
+        "about": "Who can sign in to this company, what their role allows, and which vehicles they see.",
+        "tips": ["Add user → pick a role, then All vehicles or only some categories and vehicles.",
+                 "New users choose their own password the first time they sign in.",
+                 "Roles tab: change what a role allows, or add your own role.",
+                 "Reports → Who can see which vehicle shows the result."],
+        "ask": ["How do I let someone see only some vehicles?", "What can a Dispatcher do?"],
+    },
+    "categories": {
+        "title": "Vehicle categories",
+        "about": "Groups of vehicles, for example Tankers or Cars. Users can be limited to one or more categories.",
+        "tips": ["Open a category and tick its vehicles. A vehicle is in one category at a time.",
+                 "Give a user a category under Users; vehicles added to it later are included."],
+        "ask": ["How do I give a user only one category?"],
+    },
+    "companies": {
+        "title": "Companies",
+        "about": "Every company has its own database, users, vehicles and sign-in screen. Only the owner of the main company sees this page.",
+        "tips": ["Add company creates the database and the first administrator.",
+                 "Give the company its sign-in address; its picture is changed with the Sign-in screen button.",
+                 "If creating the database is not allowed, the page shows the SQL to run once."],
+        "ask": ["How do I add a company?"],
     },
     "fleet": {
         "title": "Fleet registry",
@@ -264,7 +290,7 @@ PAGES = {
         "tips": ["Pick a date range, then open a row for the full score sheet with the breakdown per parameter.",
                  "Excel, CSV and Print / PDF buttons export the sheet you are looking at.",
                  "Harsh events need Green Driving turned on in the FMC130 configurator; otherwise they are estimated from GPS.",
-                 "Staff can change the weights, speed limit and rating bands under Scoring weights or on Settings."],
+                 "Administrators can change the weights, speed limit and rating bands under Scoring weights or on Settings."],
         "ask": ["How is the driver score calculated?", "Why are there no harsh events?"],
     },
     "vehicle": {
@@ -389,7 +415,7 @@ def diagnostics(user=None, client: dict | None = None) -> list[dict]:
              "(DNS only, not proxied by Cloudflare)." if all_quiet else
              "For a single vehicle: ignition off with sleep enabled, no GSM coverage or SIM data, "
              "power cut, or a changed server address. Check the Port terminal while the vehicle is running."),
-            "/terminal/" if (user and user.is_staff) else "/connectivity/")
+            "/terminal/" if (user and can(user, "raw.view")) else "/connectivity/")
     if never:
         add("warn", f"{len(never)} tracker(s) have never connected",
             "Registered but no data yet: " + ", ".join(s["name"] for s in never[:6]) + ".",
@@ -474,7 +500,7 @@ def diagnostics(user=None, client: dict | None = None) -> list[dict]:
         add("warn", "This page reported script errors", " | ".join(js),
             "Reload the page (Ctrl+F5). If it persists after a deploy, run collectstatic and clear the Cloudflare cache.")
     ai = ai_status()
-    if get_config()["provider"] != "off" and not ai["ready"] and user and user.is_staff:
+    if get_config()["provider"] != "off" and not ai["ready"] and user and can(user, "settings.manage"):
         add("info", "AI answers are off", ai["label"] + ".",
             "Add an Anthropic API key on Settings → Integrations to let me answer free-form questions.",
             "/settings/#assistant")
@@ -506,7 +532,7 @@ def snapshot(user=None, nav: str = "", page_text: str = "", findings=None) -> st
              "Receiver: " + (f"online, {rx['active']} active connection(s), frames ok {rx['frames_ok']} / bad {rx['frames_bad']}"
                              if rx["up"] else f"OFFLINE ({rx['detail']})"),
              f"Google Maps key set: {'yes' if integrations.get('google_maps_api_key') else 'no'}.",
-             f"User: {user.get_username() if user else '?'} ({'staff' if user and user.is_staff else 'viewer'}). Page: {nav or '?'}."]
+             f"User: {user.get_username() if user else '?'} ({role_name(user) if user else 'viewer'}). Page: {nav or '?'}."]
     devices = list(Device.objects.all()[:60])
     lines.append(f"Vehicles ({Device.objects.count()}):")
     for d in devices:
@@ -590,7 +616,7 @@ GUIDE = [
      "which AI answers questions. Add an Anthropic API key on **Settings → Integrations** for Claude (the default), "
      "or an OpenAI key and model."),
     (("password", "user", "login", "account", "sign in", "locked"),
-     "Change your password from the user menu (top right). Admins create users from **Manage users** in the same menu. "
+     "Change your password from the user menu (top right). Administrators add users, roles and vehicle access under **Users** in the left menu. "
      "After several wrong passwords sign-in is locked for a few minutes."),
     (("deploy", "update", "upgrade", "collectstatic"),
      "To deploy the latest version on the VPS: `cd ~/projects/gpstracker && ./deploy.sh` (pulls, installs, migrates, "
@@ -637,10 +663,10 @@ About the app:
 - Web pages: Dashboard (counts and 24 h traffic), Live map (vehicles, gauges panel, base map switcher with Google /
   OSM / CARTO / Esri layers), History (route replay), Trips & visits (/trips/: timeline of
   every stop with place name, arrival, departure and time spent, trips with routes, frequent places, pins), Records (decoded AVL records and I/O values), Raw data (hex
-  packets, CRC, ACK; staff and raw_data group only), Car view (/drive/, full-screen phone view for driving with
+  packets, CRC, ACK; needs the Raw data permission), Car view (/drive/, full-screen phone view for driving with
   Start/Stop, locate me, and a pin to save the current spot), Saved places (list, Navigate, KML/CSV/GeoJSON export
   for Google My Maps / Earth, import), Devices (allow-list, retention per vehicle), Port terminal
-  (live connection/byte log; staff/raw only), Connectivity (receiver status, recent and rejected connections,
+  (live connection/byte log; needs the Raw data permission), Connectivity (receiver status, recent and rejected connections,
   self-test), Settings (environment, integration keys for Google Maps / Anthropic / OpenAI, this assistant,
   FMC130 configurator values), REST API at /api/v1/ with docs at /api/docs/.
 - Vehicle states: moving, idling (ignition on), parked, "No signal" (no data for longer than the offline threshold,

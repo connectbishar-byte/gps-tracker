@@ -1,26 +1,41 @@
 {% extends "tracking/base.html" %}
-{% block title %}Reports · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block title %}{{ kind_label }} · Reports · {{ FLEET.SITE_NAME }}{% endblock %}
 {% load static %}
 {% block head %}<link rel="stylesheet" href="{% static 'tracking/drivers.css' %}?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3 no-print">
   <h5 class="m-0 me-auto"><i class="bi bi-file-earmark-bar-graph"></i> Reports</h5>
+  <a class="btn btn-success btn-sm" href="?report={{ kind }}&amp;{{ keep }}&amp;{{ qs }}&amp;format=xlsx"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+  <a class="btn btn-outline-success btn-sm" href="?report={{ kind }}&amp;{{ keep }}&amp;{{ qs }}&amp;format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
+  <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()"><i class="bi bi-printer"></i> Print / PDF</button>
 </div>
-<form class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print" method="get">
+<form class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print" method="get" id="rForm">
   <div><label class="form-label small mb-0" for="rKind">Report</label>
-    <select class="form-select form-select-sm" id="rKind" name="report">{% for k, l in reports %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div><label class="form-label small mb-0" for="rFrom">From</label><input type="date" class="form-control form-control-sm" id="rFrom" name="from" value="{{ d_from|date:'Y-m-d' }}"></div>
+    <select class="form-select form-select-sm" id="rKind" name="report">{% for name, items in sections %}<optgroup label="{{ name }}">{% for k, l in items %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+  {% if by_vehicle %}
+  {% if categories %}<div><label class="form-label small mb-0" for="rCat">Category</label>
+    <select class="form-select form-select-sm" id="rCat" name="category"><option value="">All categories</option>{% for c in categories %}<option value="{{ c.pk }}" {% if category == c.pk|stringformat:"d" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}<option value="none" {% if category == "none" %}selected{% endif %}>No category</option></select></div>{% endif %}
+  <div><label class="form-label small mb-0" for="rVeh">Vehicle</label>
+    <select class="form-select form-select-sm" id="rVeh" name="vehicle"><option value="">All vehicles</option>{% for v in vehicles %}<option value="{{ v.pk }}" {% if vehicle.pk == v.pk %}selected{% endif %}>{{ v.name }}{% if v.plate %} · {{ v.plate }}{% endif %}</option>{% endfor %}</select></div>
+  {% endif %}
+  {% if dated %}<div><label class="form-label small mb-0" for="rFrom">From</label><input type="date" class="form-control form-control-sm" id="rFrom" name="from" value="{{ d_from|date:'Y-m-d' }}"></div>
   <div><label class="form-label small mb-0" for="rTo">To</label><input type="date" class="form-control form-control-sm" id="rTo" name="to" value="{{ d_to|date:'Y-m-d' }}"></div>
   <button class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat"></i> Show</button>
-  <div class="btn-group btn-group-sm">{% for label, a, b in presets %}<a class="btn btn-outline-secondary" href="?report={{ kind }}&from={{ a|date:'Y-m-d' }}&to={{ b|date:'Y-m-d' }}">{{ label }}</a>{% endfor %}</div>
-  <a class="btn btn-outline-success btn-sm ms-auto" href="?report={{ kind }}&{{ qs }}&format=csv"><i class="bi bi-filetype-csv"></i> CSV</a>
-  <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()"><i class="bi bi-printer"></i> Print / PDF</button>
+  <div class="btn-group btn-group-sm">{% for label, a, b in presets %}<a class="btn btn-outline-secondary" href="?report={{ kind }}&amp;{{ keep }}&amp;from={{ a|date:'Y-m-d' }}&amp;to={{ b|date:'Y-m-d' }}">{{ label }}</a>{% endfor %}</div>{% endif %}
 </form>
-<div class="card">
-  <div class="card-header"><b>{{ kind_label }}</b> · {{ d_from|date:"d M Y" }} – {{ d_to|date:"d M Y" }}</div>
-  <div class="table-responsive"><table class="table table-sm table-hover small mb-0">
-    <thead><tr>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
-    <tbody>{% for r in rows %}<tr>{% for c in r %}<td>{{ c }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ head|length }}" class="text-body-secondary p-3">Nothing in this range.</td></tr>{% endfor %}</tbody>
+<div class="ds-print-head"><h4>{% if company %}{{ company.name }}{% else %}{{ FLEET.SITE_NAME }}{% endif %}</h4></div>
+{% if t.facts %}<div class="report-facts row row-cols-2 row-cols-md-3 row-cols-xl-6 g-2 mb-3">{% for k, v in t.facts %}<div class="col"><div class="ds-kpi"><div class="v">{{ v }}</div><div class="l">{{ k }}</div></div></div>{% endfor %}</div>{% endif %}
+{% if t.note %}<div class="small text-body-secondary mb-2">{{ t.note }}</div>{% endif %}
+<div class="card report">
+  <div class="card-header"><b>{{ kind_label }}</b>{% if vehicle %} · {{ vehicle.name }}{% elif category_name %} · {{ category_name }}{% endif %} · {{ period }}</div>
+  <div class="table-responsive report-table"><table class="table table-sm table-hover small mb-0">
+    <thead><tr>{% for h in t.head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in rows %}<tr>{% for c, url in r %}<td{% if not url and c|length > 24 %} class="long"{% endif %}>{% if url %}<a href="{{ url }}" target="_blank" rel="noopener">{{ c.text }}</a>{% else %}{{ c }}{% endif %}</td>{% endfor %}</tr>
+      {% empty %}<tr><td colspan="{{ t.head|length }}" class="text-body-secondary p-3">{% if kind == "positions" and not vehicle %}Pick a vehicle above.{% else %}Nothing in this period.{% endif %}</td></tr>{% endfor %}</tbody>
+    {% if t.total %}<tfoot><tr>{% for c in t.total %}<th>{{ c }}</th>{% endfor %}</tr></tfoot>{% endif %}
   </table></div>
+  {% if hidden_rows %}<div class="card-footer small">{{ hidden_rows }} more rows. The Excel and CSV files hold all of them.</div>{% endif %}
 </div>
 {% endblock %}
+{% block scripts %}{% include "tracking/_ds_print.html" %}
+<script>["rKind", "rCat", "rVeh"].forEach(id => { const e = document.getElementById(id); if (e) e.addEventListener("change", () => { if (id === "rCat") document.getElementById("rVeh").value = ""; e.form.submit(); }); });</script>{% endblock %}

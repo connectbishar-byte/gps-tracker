@@ -11,6 +11,8 @@ from django.utils import timezone
 from tracking import driverscore
 from tracking.models import AVLRecord, Device, IOValue, RawPacket, SavedPlace
 
+from .people import viewer
+
 
 def _day_start(days_ago=1):
     d = timezone.localdate() - timedelta(days=days_ago)
@@ -22,8 +24,8 @@ class DriverScoreTests(TestCase):
         cache.clear()
         self.dev = Device.objects.create(imei="356307042441013", name="Truck 7", plate="AD 12345")
         self.pkt = RawPacket.objects.create(device=self.dev, hex="00", size=1, sha256="x")
-        self.u = User.objects.create_user("driver", password="pw-12345678")
-        self.other = User.objects.create_user("other", password="pw-12345678")
+        self.u = viewer("driver")
+        self.other = viewer("other")
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
         self.c = Client()
         self.c.login(username="driver", password="pw-12345678")
@@ -186,7 +188,7 @@ class DriverScoreTests(TestCase):
 
     def test_settings_staff_only(self):
         r = self.c.post("/drivers/settings/", {"w_harsh_brake": "9"})
-        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r.status_code, 403)
         self.assertEqual(driverscore.get_config()["w_harsh_brake"], 4.0)
         staff = Client()
         staff.login(username="ops", password="pw-12345678")

@@ -24,6 +24,8 @@ from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.core.cache import cache
 
+from companies import tenancy
+
 from .models import IntegrationSetting
 
 log = logging.getLogger("fleet.integrations")
@@ -93,7 +95,8 @@ def _load() -> dict:
             else:
                 entry.update(value=plain, source="settings",
                              updated_at=r.updated_at.isoformat() if r.updated_at else None, updated_by=r.updated_by)
-        if not entry["value"] and os.environ.get(env_name, "").strip():
+        # Keys in the server's environment belong to the main company; only the map key is shared
+        if (tenancy.is_host() or name == "google_maps_api_key") and not entry["value"] and os.environ.get(env_name, "").strip():
             entry.update(value=os.environ[env_name].strip(), source="environment")
         data[name] = entry
     cache.set(CACHE_KEY, data, CACHE_SECONDS)

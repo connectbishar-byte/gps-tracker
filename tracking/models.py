@@ -1,14 +1,36 @@
 from django.conf import settings
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
+
+from .scope import ScopedManager
 
 
 def default_retention_days():
     return settings.FLEET.get("DEFAULT_RETENTION_DAYS", 60)
 
 
+class VehicleCategory(models.Model):
+    """A group of vehicles (Trucks, School buses, Abu Dhabi branch...). Users can be given access to some categories only."""
+    name = models.CharField(max_length=60, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    color = models.CharField("Colour", max_length=7, default="#0ea5e9",
+                             validators=[RegexValidator(r"^#[0-9a-fA-F]{6}$", "Use a colour like #0ea5e9.")])
+    created_utc = models.DateTimeField(default=timezone.now)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name_plural = "vehicle categories"
+
+    def __str__(self):
+        return self.name
+
+
 class Device(models.Model):
+    category = models.ForeignKey(VehicleCategory, null=True, blank=True, on_delete=models.SET_NULL, related_name="devices")
     imei = models.CharField(max_length=20, unique=True)
     name = models.CharField(max_length=100)
     model = models.CharField(max_length=40, default="FMC130")
@@ -60,11 +82,23 @@ class Device(models.Model):
     error_count = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=300, blank=True)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["group", "name"]
 
     def __str__(self):
         return f"{self.name} ({self.masked_imei})"
+
+    def save(self, *args, **kwargs):
+        # "group" (live map headings, API) shows the category
+        name = self.category.name if self.category_id else None
+        if name and self.group != name:
+            self.group = name
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "group"}
+        super().save(*args, **kwargs)
 
     @property
     def masked_imei(self):
@@ -87,6 +121,9 @@ class Connection(models.Model):
     handshake = models.CharField(max_length=20, default="pending")  # accepted | rejected | invalid | timeout | pending
     frames = models.PositiveIntegerField(default=0)
     close_reason = models.CharField(max_length=200, blank=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-opened_utc"]
@@ -111,6 +148,9 @@ class RawPacket(models.Model):
     ack_value = models.IntegerField(null=True, blank=True)
     sha256 = models.CharField(max_length=64, db_index=True)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["-received_utc", "-id"]
 
@@ -133,6 +173,9 @@ class AVLRecord(models.Model):
     late = models.BooleanField(default=False, help_text="Arrived after a newer record for the same device")
     fingerprint = models.CharField(max_length=64)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["-timestamp_utc"]
         constraints = [models.UniqueConstraint(fields=["device", "fingerprint"], name="uniq_device_record")]
@@ -154,6 +197,9 @@ class IOValue(models.Model):
     unit = models.CharField(max_length=20, blank=True)
     known = models.BooleanField(default=True)
     mapping_version = models.CharField(max_length=40)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["avl_id"]
@@ -209,6 +255,9 @@ class PortEvent(models.Model):
     hex = models.TextField(blank=True)
     truncated = models.BooleanField(default=False)
     message = models.CharField(max_length=300, blank=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["id"]
@@ -273,6 +322,9 @@ class SavedPlace(models.Model):
     overspeed_s = models.PositiveIntegerField(default=0)
     track = models.JSONField(default=list, blank=True, help_text="[[lat, lon], ...] of the drive, thinned")
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["-created_utc"]
         indexes = [models.Index(fields=["owner", "created_utc"], name="place_owner_ts")]
@@ -324,6 +376,9 @@ class GeofenceState(models.Model):
     last_fix_utc = models.DateTimeField(null=True, blank=True)
     last_alert_utc = models.DateTimeField(null=True, blank=True)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         constraints = [models.UniqueConstraint(fields=["geofence", "device"], name="uniq_geofence_device")]
 
@@ -345,6 +400,9 @@ class GeofenceEvent(models.Model):
     created_utc = models.DateTimeField(default=timezone.now)
     alert_status = models.CharField(max_length=8, choices=ALERT, default="off")
     alert_detail = models.CharField(max_length=500, blank=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-timestamp_utc", "-id"]
@@ -435,6 +493,9 @@ class AlertRuleState(models.Model):
     last_ts = models.DateTimeField(null=True, blank=True)
     last_fired_utc = models.DateTimeField(null=True, blank=True)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         constraints = [models.UniqueConstraint(fields=["rule", "device"], name="uniq_rule_device")]
 
@@ -453,6 +514,9 @@ class AlertEvent(models.Model):
     status = models.CharField(max_length=8, default="pending")  # pending | sent | failed | skipped
     detail = models.CharField(max_length=500, blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-timestamp_utc", "-id"]
@@ -476,6 +540,9 @@ class Driver(models.Model):
     notes = models.TextField(blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["name"]
 
@@ -493,6 +560,9 @@ class DriverAssignment(models.Model):
     source = models.CharField(max_length=8, choices=SOURCES, default="manual")
     created_by = models.CharField(max_length=150, blank=True)
     notes = models.CharField(max_length=200, blank=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-start_utc", "-id"]
@@ -520,6 +590,9 @@ class FleetDocument(models.Model):
     notes = models.TextField(blank=True)
     last_reminder_on = models.DateField(null=True, blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["expiry", "id"]
@@ -577,6 +650,9 @@ class Incident(models.Model):
     closed_utc = models.DateTimeField(null=True, blank=True)
     resolution = models.CharField(max_length=12, choices=RESOLUTIONS, blank=True)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["-opened_utc", "-id"]
         indexes = [models.Index(fields=["device", "kind", "status"], name="incident_dev_kind_status")]
@@ -619,6 +695,9 @@ class MaintenancePlan(models.Model):
     last_reminder_on = models.DateField(null=True, blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["device__name", "name"]
 
@@ -645,6 +724,9 @@ class WorkOrder(models.Model):
     created_by = models.CharField(max_length=150, blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["-created_utc", "-id"]
 
@@ -670,6 +752,9 @@ class Expense(models.Model):
     notes = models.CharField(max_length=300, blank=True)
     created_by = models.CharField(max_length=150, blank=True)
     created_utc = models.DateTimeField(default=timezone.now)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-date", "-id"]
@@ -713,6 +798,9 @@ class Job(models.Model):
     notes = models.TextField(blank=True)
     created_by = models.CharField(max_length=150, blank=True)
     created_utc = models.DateTimeField(default=timezone.now, db_index=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
 
     class Meta:
         ordering = ["-created_utc", "-id"]
@@ -781,6 +869,9 @@ class Visit(models.Model):
     departed_utc = models.DateTimeField(null=True, blank=True, help_text="Empty while the vehicle is still there")
     last_seen_utc = models.DateTimeField(help_text="Last record that showed the vehicle standing here")
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["arrived_utc", "id"]
         indexes = [models.Index(fields=["device", "arrived_utc"], name="visit_device_ts"),
@@ -800,6 +891,9 @@ class TripLog(models.Model):
     max_speed_kmh = models.PositiveIntegerField(default=0)
     track = models.JSONField(default=list, blank=True, help_text="[[lat, lon], ...] thinned")
 
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
     class Meta:
         ordering = ["start_utc", "id"]
         indexes = [models.Index(fields=["device", "start_utc"], name="triplog_device_ts")]
@@ -813,3 +907,54 @@ class TimelineState(models.Model):
     caught_up = models.BooleanField(default=False)
     settled = models.BooleanField(default=False, help_text="Nothing left that could change without new records")
     updated_utc = models.DateTimeField(null=True, blank=True)
+
+    objects = ScopedManager()
+    unscoped = models.Manager()
+
+
+# ---------------------------------------------------------------------------
+# Users of this company: roles, vehicle access, activity log
+# ---------------------------------------------------------------------------
+class Role(models.Model):
+    """What a user may see and do: a set of permission keys from tracking/access.py."""
+    name = models.CharField(max_length=60, unique=True)
+    description = models.CharField(max_length=200, blank=True)
+    permissions = models.JSONField(default=list, blank=True)
+    is_admin = models.BooleanField(default=False, editable=False, help_text="Administrator: every permission, cannot be changed")
+    created_utc = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-is_admin", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class UserProfile(models.Model):
+    """Role and vehicle access of a user."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    role = models.ForeignKey(Role, null=True, blank=True, on_delete=models.PROTECT, related_name="profiles")
+    all_vehicles = models.BooleanField("All vehicles", default=False)
+    categories = models.ManyToManyField(VehicleCategory, blank=True, related_name="+")
+    vehicles = models.ManyToManyField(Device, blank=True, related_name="+")
+    phone = models.CharField(max_length=30, blank=True)
+    must_change_password = models.BooleanField(default=False)
+    created_by = models.CharField(max_length=150, blank=True)
+
+    def __str__(self):
+        return str(self.user)
+
+
+class AuditLog(models.Model):
+    """Who signed in and who changed users, roles, categories and settings."""
+    KINDS = [("login", "Signed in"), ("login_failed", "Failed sign-in"), ("logout", "Signed out"),
+             ("create", "Created"), ("change", "Changed"), ("delete", "Deleted")]
+    created_utc = models.DateTimeField(default=timezone.now, db_index=True)
+    user = models.CharField(max_length=150, blank=True, db_index=True)
+    kind = models.CharField(max_length=14, choices=KINDS)
+    what = models.CharField(max_length=40, blank=True)
+    detail = models.CharField(max_length=500, blank=True)
+    ip = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        ordering = ["-created_utc", "-id"]

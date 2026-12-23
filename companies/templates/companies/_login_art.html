@@ -1,0 +1,6 @@
+{% load static %}<div class="signin-art" id="signinArt" style="background-image: url('{% if c.login_image_type %}{% url 'login_image' company=c.slug %}?v={{ c.branding_version }}{% else %}{% static 'tracking/login-map.svg' %}{% endif %}')">
+  <div class="signin-words">
+    <h2 id="artHeading">{{ c.login_heading|default:FLEET.SITE_NAME }}</h2>
+    <p id="artText">{{ c.login_text|default:"Every vehicle, trip and driver in one place." }}</p>
+  </div>
+</div>

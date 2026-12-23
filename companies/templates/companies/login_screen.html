@@ -1,0 +1,83 @@
+{% extends "tracking/base.html" %}
+{% load static %}
+{% block title %}Sign-in screen · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'tracking/login.css' %}?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-3">
+  <a href="{% if own %}{% url 'settings' %}{% else %}{% url 'companies' %}{% endif %}" class="btn btn-sm btn-outline-secondary" aria-label="Back"><i class="bi bi-arrow-left"></i></a>
+  <h5 class="m-0">Sign-in screen · {{ c.name }}</h5>
+</div>
+<form method="post" enctype="multipart/form-data" id="screenForm">{% csrf_token %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card"><div class="card-body">
+      {% for e in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ e }}</div>{% endfor %}
+      <label class="form-label mb-1" for="id_image_file">Picture</label>{{ form.image_file }}
+      <div class="form-text">JPG, PNG or WebP. A wide or square photo works best; it is made smaller before it is sent.</div>
+      {% for e in form.image_file.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+      {% if c.login_image_type %}<div class="form-check mt-1">{{ form.remove_image }} <label class="form-check-label small" for="id_remove_image">{{ form.remove_image.label }}</label></div>{% endif %}
+      <label class="form-label mt-3 mb-1" for="id_logo_file">Logo</label>{{ form.logo_file }}
+      <div class="form-text">Shown above the username.</div>
+      {% for e in form.logo_file.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+      <img class="logo-preview mt-2" id="logoPreview" alt="Logo" {% if c.logo_type %}src="{% url 'login_logo' company=c.slug %}?v={{ c.branding_version }}"{% else %}hidden{% endif %}>
+      {% if c.logo_type %}<div class="form-check mt-1">{{ form.remove_logo }} <label class="form-check-label small" for="id_remove_logo">{{ form.remove_logo.label }}</label></div>{% endif %}
+      <label class="form-label mt-3 mb-1" for="id_login_heading">Heading</label>{{ form.login_heading }}
+      {% for e in form.login_heading.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+      <label class="form-label mt-3 mb-1" for="id_login_text">Text</label>{{ form.login_text }}
+      {% for e in form.login_text.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="card-footer d-flex align-items-center gap-3"><button class="btn btn-primary btn-sm" id="saveBtn"><i class="bi bi-check2"></i> Save</button><span class="small text-danger" id="imgNote"></span></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="art-preview">{% include "companies/_login_art.html" %}</div>
+    <div class="card mt-3"><div class="card-body small">
+      <div class="fw-semibold mb-1">Sign-in address of {{ c.name }}</div>
+      <a href="{{ address }}">{{ address }}</a>
+      <div class="text-body-secondary mt-1">Give this link to your users. They always see this picture there.</div>
+    </div></div>
+  </div>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const $ = id => document.getElementById(id), note = $("imgNote"), btn = $("saveBtn");
+  const def = {h: "{{ FLEET.SITE_NAME|escapejs }}", t: "Every vehicle, trip and driver in one place."};
+  $("id_login_heading").addEventListener("input", e => { $("artHeading").textContent = e.target.value || def.h; });
+  $("id_login_text").addEventListener("input", e => { $("artText").textContent = e.target.value || def.t; });
+  const blobOf = (cv, type, q) => new Promise(r => cv.toBlob(r, type, q));
+  // Photos from a phone are many MB, and web servers often refuse uploads over 1 MB: shrink them here.
+  async function shrink(input, side, limit) {
+    const f = input.files[0];
+    if (!f) return null;
+    const bmp = await createImageBitmap(f);
+    if (f.size <= limit && Math.max(bmp.width, bmp.height) <= side) return f;
+    const keep = f.type !== "image/jpeg" && side < 1000;  // a logo may be transparent
+    for (let s = Math.min(1, side / Math.max(bmp.width, bmp.height)), q = .85; ; s *= .85, q = Math.max(.6, q - .07)) {
+      const cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(bmp.width * s)); cv.height = Math.max(1, Math.round(bmp.height * s));
+      const g = cv.getContext("2d");
+      if (!keep) { g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); }
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      const b = await blobOf(cv, keep ? "image/png" : "image/jpeg", q);
+      if (b.size <= limit || cv.width < 200) return new File([b], keep ? "logo.png" : "picture.jpg", {type: b.type});
+    }
+  }
+  function wire(id, side, limit, show) {
+    $(id).addEventListener("change", async e => {
+      note.textContent = ""; btn.disabled = true;
+      try {
+        const f = await shrink(e.target, side, limit);
+        if (f) {
+          const dt = new DataTransfer(); dt.items.add(f); e.target.files = dt.files;
+          show(URL.createObjectURL(f));
+          const rm = $(id.replace("id_", "id_remove_").replace("_file", "")); if (rm) rm.checked = false;
+        }
+      } catch (err) { note.textContent = "This file is not a picture the browser can read."; e.target.value = ""; }
+      btn.disabled = false;
+    });
+  }
+  wire("id_image_file", 1920, 650 * 1024, u => { $("signinArt").style.backgroundImage = `url("${u}")`; });
+  wire("id_logo_file", 600, 200 * 1024, u => { $("logoPreview").src = u; $("logoPreview").hidden = false; });
+})();
+</script>{% endblock %}

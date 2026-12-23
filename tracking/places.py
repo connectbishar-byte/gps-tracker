@@ -37,6 +37,7 @@ from django.views.decorators.http import require_GET, require_POST
 from rest_framework import permissions, serializers, viewsets
 
 from .geofence import haversine_m
+from .access import can
 from .models import Device, SavedPlace
 
 log = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ USER_AGENT = "MelticeGPSTracker/1.0 (fleet tracking web app)"
 
 def places_for(user):
     qs = SavedPlace.objects.select_related("device", "owner")
-    return qs if user.is_staff else qs.filter(owner=user)
+    return qs if can(user, "drive.manage") else qs.filter(owner=user)
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +116,7 @@ class SavedPlaceSerializer(serializers.ModelSerializer):
 
 class OwnPlacesPermission(permissions.IsAuthenticated):
     def has_object_permission(self, request, view, obj):
-        return request.user.is_staff or obj.owner_id == request.user.id
+        return can(request.user, "drive.manage") or obj.owner_id == request.user.id
 
 
 class SavedPlaceViewSet(viewsets.ModelViewSet):

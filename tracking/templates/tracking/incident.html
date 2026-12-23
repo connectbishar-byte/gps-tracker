@@ -20,10 +20,10 @@
         <dt class="col-5">Acknowledged</dt><dd class="col-7">{% if inc.acknowledged_utc %}{{ inc.acknowledged_utc|date:"d M H:i" }} by {{ inc.acknowledged_by }}{% else %}—{% endif %}</dd>
         {% if inc.escalated_utc %}<dt class="col-5">Escalated</dt><dd class="col-7">{{ inc.escalated_utc|date:"d M H:i" }}</dd>{% endif %}
         {% if inc.closed_utc %}<dt class="col-5">Closed</dt><dd class="col-7">{{ inc.closed_utc|date:"d M H:i" }} by {{ inc.closed_by }} · {{ inc.get_resolution_display }}</dd>{% endif %}
-        <dt class="col-5">Rule</dt><dd class="col-7">{% if inc.rule %}{% if user.is_staff %}<a href="{% url 'alert_rule_edit' inc.rule_id %}">{{ inc.rule.name }}</a>{% else %}{{ inc.rule.name }}{% endif %}{% else %}—{% endif %}</dd>
+        <dt class="col-5">Rule</dt><dd class="col-7">{% if inc.rule %}{% if can.alerts.manage %}<a href="{% url 'alert_rule_edit' inc.rule_id %}">{{ inc.rule.name }}</a>{% else %}{{ inc.rule.name }}{% endif %}{% else %}—{% endif %}</dd>
       </dl>
     </div></div>
-    <form method="post" class="card">{% csrf_token %}
+    {% if can.incidents.manage %}<form method="post" class="card">{% csrf_token %}
       <div class="card-header">Action</div>
       <div class="card-body">
         <textarea name="text" class="form-control form-control-sm mb-2" rows="3" placeholder="Note (what was done, who was called…)"></textarea>
@@ -42,7 +42,7 @@
           <button class="btn btn-outline-danger btn-sm" name="action" value="reopen">Reopen</button></div>
         {% endif %}
       </div>
-    </form>
+    </form>{% endif %}
   </div>
   <div class="col-lg-7">
     <div class="card"><div class="card-header">Timeline (audit trail)</div>

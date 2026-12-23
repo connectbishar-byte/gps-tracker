@@ -1,6 +1,5 @@
 from datetime import timedelta
 
-from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import Client, TestCase
 from django.utils import timezone
@@ -8,6 +7,8 @@ from django.utils import timezone
 from tracking import driverscore, vehicledash
 from tracking.models import Device, RawPacket, SavedPlace
 from tracking.tests import test_driverscore as tds
+
+from .people import viewer
 
 
 class VehicleDashboardTests(TestCase):
@@ -18,7 +19,7 @@ class VehicleDashboardTests(TestCase):
         cache.clear()
         self.dev = Device.objects.create(imei="356307042441013", name="Truck 7", plate="AD 12345")
         self.pkt = RawPacket.objects.create(device=self.dev, hex="00", size=1, sha256="x")
-        self.u = User.objects.create_user("driver", password="pw-12345678")
+        self.u = viewer("driver")
         self.c = Client()
         self.c.login(username="driver", password="pw-12345678")
         self.n = 0

@@ -17,6 +17,11 @@ else
   DB=$(grep -E "^FLEET_SQLITE_PATH=" "$ENVF" | cut -d= -f2 || true)
   DB=${DB:-/var/lib/meltice-gps-tracker/fleet.sqlite3}
   [[ -f $DB ]] && sqlite3 "$DB" ".backup '$OUT/fleet-$TS.sqlite3'" && gzip "$OUT/fleet-$TS.sqlite3"
+  for C in "$(dirname "$DB")"/companies/*.sqlite3; do   # one file per company
+    [[ -f $C ]] || continue
+    N=$OUT/company-$(basename "$C" .sqlite3)-$TS.sqlite3
+    sqlite3 "$C" ".backup '$N'" && gzip "$N"
+  done
 fi
 cp "$ENVF" "$OUT/fleet-$TS.env"; chmod 600 "$OUT/fleet-$TS.env"
 find "$OUT" -maxdepth 1 -type f -mtime +14 -delete

@@ -8,7 +8,7 @@ case "$1" in
   web)
     export FLEET_PROCESS=web
     if [ "${FLEET_DB_ENGINE:-mssql}" = "mssql" ] && [ -n "${FLEET_DB_ADMIN_PASSWORD:-}" ]; then
-      python manage.py mssql_setup --wait 120     # create database + app login on first start
+      python manage.py mssql_setup --wait 120 --allow-companies     # create database + app login on first start
     fi
     python manage.py migrate --noinput
     python manage.py createcachetable

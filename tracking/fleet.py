@@ -26,18 +26,20 @@ from datetime import datetime, time, timedelta
 
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, user_passes_test
-from django.db import transaction
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 
+from companies import tenancy
+
+from . import scope
+from .access import Needs, can, needs
 from .models import AVLRecord, Device, Driver, DriverAssignment, FleetDocument, IOValue
 
 log = logging.getLogger("fleet.registry")
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 IBUTTON = 78
 TOTAL_ODOMETER = 16
 
@@ -58,11 +60,14 @@ def current_drivers() -> dict[int, DriverAssignment]:
     return out
 
 
-@transaction.atomic
 def assign(device, driver, source="manual", user="", when=None, notes="") -> DriverAssignment | None:
     """Make driver the current driver of device from `when` (default now). driver=None just ends the assignment.
     A driver drives one vehicle at a time, so their open assignment on another vehicle is closed too."""
-    when = when or timezone.now()
+    with scope.use(None), tenancy.atomic():  # also when that other vehicle is one the user may not see
+        return _assign(device, driver, source, user, when or timezone.now(), notes)
+
+
+def _assign(device, driver, source, user, when, notes) -> DriverAssignment | None:
     open_qs = DriverAssignment.objects.select_for_update().filter(device=device, end_utc__isnull=True)
     cur = open_qs.order_by("-start_utc").first()
     if driver is not None and cur and cur.driver_id == driver.pk:
@@ -234,14 +239,24 @@ class _Styled:
 class VehicleForm(_Styled, forms.ModelForm):
     class Meta:
         model = Device
-        fields = ["name", "plate", "group", "vehicle_type", "make_model", "year", "vin", "capacity", "fuel_type",
+        fields = ["name", "plate", "category", "vehicle_type", "make_model", "year", "vin", "capacity", "fuel_type",
                   "odometer_km", "odometer_date", "sim_number", "sim_iccid", "availability", "notes"]
         labels = {"plate": "Registration / plate", "name": "Vehicle name"}
         widgets = {"odometer_date": forms.DateInput(attrs={"type": "date"}), "notes": forms.Textarea(attrs={"rows": 2})}
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
+        if scope.limited():
+            del self.fields["category"]  # it decides who may see the vehicle
+        else:
+            self.fields["category"].empty_label = "No category"
         self._style()
+
+    def clean(self):
+        c = super().clean()
+        if "category" in self.changed_data and not c.get("category"):
+            self.instance.group = "Default"
+        return c
 
 
 class DriverForm(_Styled, forms.ModelForm):
@@ -330,7 +345,7 @@ def fleet_page(request):
         drivers.append({"d": d, "a": by_driver.get(d.pk), "docs": doc_state.get(("d", d.pk))})
     tab = request.GET.get("tab", "vehicles")
     ctx = {
-        "nav": "fleet", "tab": tab, "can_edit": request.user.is_staff, "vehicles": vehicles, "drivers": drivers,
+        "nav": "fleet", "tab": tab, "can_edit": can(request.user, "vehicles.manage"), "vehicles": vehicles, "drivers": drivers,
         "documents": _doc_rows(sorted(docs, key=lambda d: (d.expiry is None, d.expiry or today)), today),
         "due_count": sum(1 for d in docs if d.state(today) in ("expired", "due")),
         "assignments": DriverAssignment.objects.select_related("driver", "device")[:200],
@@ -344,7 +359,7 @@ def vehicle_page(request, pk):
     v = get_object_or_404(Device, pk=pk)
     form = VehicleForm(request.POST or None, instance=v)
     if request.method == "POST":
-        if not request.user.is_staff:
+        if not can(request.user, "vehicles.manage"):
             return HttpResponse(status=403)
         if form.is_valid():
             form.save()
@@ -364,7 +379,7 @@ def vehicle_page(request, pk):
             journeys.append({"t": tr, "driver": drv, "km": round(tr.m.km, 1), "dur": ds._fmt_dur(tr.m.duration_s)})
     except Exception:
         log.exception("journeys for %s", v.pk)
-    ctx = {"nav": "fleet", "v": v, "form": form, "can_edit": request.user.is_staff, "odo": odometer(v),
+    ctx = {"nav": "fleet", "v": v, "form": form, "can_edit": can(request.user, "vehicles.manage"), "odo": odometer(v),
            "current": current_assignment(v), "all_drivers": Driver.objects.filter(active=True),
            "documents": _doc_rows(v.documents.all(), today),
            "history": v.assignments.select_related("driver")[:30], "journeys": journeys,
@@ -377,14 +392,14 @@ def driver_page(request, pk=None):
     d = get_object_or_404(Driver, pk=pk) if pk else None
     form = DriverForm(request.POST or None, instance=d)
     if request.method == "POST":
-        if not request.user.is_staff:
+        if not can(request.user, "drivers.manage"):
             return HttpResponse(status=403)
         if form.is_valid():
             d = form.save()
             messages.success(request, f"{d.name} saved.")
             return redirect("fleet_driver", pk=d.pk)
     today = timezone.localdate()
-    ctx = {"nav": "fleet", "d": d, "form": form, "can_edit": request.user.is_staff,
+    ctx = {"nav": "fleet", "d": d, "form": form, "can_edit": can(request.user, "drivers.manage"),
            "documents": _doc_rows(d.documents.all(), today) if d else [],
            "history": d.assignments.select_related("device")[:50] if d else [],
            "current": d.assignments.filter(end_utc__isnull=True).select_related("device").first() if d else None}
@@ -403,7 +418,7 @@ def document_page(request, pk=None):
             initial["kind"] = "licence"
     form = DocumentForm(request.POST or None, instance=doc, initial=initial)
     if request.method == "POST":
-        if not request.user.is_staff:
+        if not can(request.user, "vehicles.manage"):
             return HttpResponse(status=403)
         if request.POST.get("delete") and doc:
             back = _doc_back(doc)
@@ -418,7 +433,7 @@ def document_page(request, pk=None):
             messages.success(request, "Document saved.")
             return redirect(_doc_back(doc))
     return render(request, "tracking/fleet_document.html", {"nav": "fleet", "doc": doc, "form": form,
-                                                             "can_edit": request.user.is_staff})
+                                                             "can_edit": can(request.user, "vehicles.manage")})
 
 
 def _doc_back(doc):
@@ -429,8 +444,9 @@ def _doc_back(doc):
     return "/fleet/?tab=documents"
 
 
+@login_required
+@needs("vehicles.manage")
 @require_POST
-@staff_required
 def assign_view(request):
     device = get_object_or_404(Device, pk=request.POST.get("device"))
     drv_id = request.POST.get("driver") or ""
@@ -459,13 +475,6 @@ def documents_csv(request):
 # ---------------------------------------------------------------------------
 # REST API  (/api/v1/drivers/, /api/v1/assignments/, /api/v1/documents/)
 # ---------------------------------------------------------------------------
-class StaffWriteOrReadOnly(permissions.BasePermission):
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        return request.method in permissions.SAFE_METHODS or request.user.is_staff
-
-
 class DriverSerializer(serializers.ModelSerializer):
     current_vehicle = serializers.SerializerMethodField()
 
@@ -522,7 +531,7 @@ class DriverViewSet(viewsets.ModelViewSet):
     """Drivers in the fleet registry."""
     queryset = Driver.objects.all()
     serializer_class = DriverSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("drivers.manage")]
     pagination_class = None
 
 
@@ -530,7 +539,7 @@ class AssignmentViewSet(viewsets.ModelViewSet):
     """Driver-to-vehicle assignments. POST {driver, device[, start_utc]} makes that driver current on the vehicle.
     ?device=<id> or ?driver=<id> filters; ?current=1 lists only the open ones."""
     serializer_class = AssignmentSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("vehicles.manage")]
     http_method_names = ["get", "post", "delete", "head", "options"]
 
     def get_queryset(self):
@@ -548,7 +557,7 @@ class AssignmentViewSet(viewsets.ModelViewSet):
 class DocumentViewSet(viewsets.ModelViewSet):
     """Vehicle and driver documents. ?due=1 lists only expired or due-soon ones."""
     serializer_class = DocumentSerializer
-    permission_classes = [StaffWriteOrReadOnly]
+    permission_classes = [Needs("vehicles.manage")]
     pagination_class = None
 
     def get_queryset(self):

@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "rest_framework.authtoken",
     "drf_spectacular",
     "drf_spectacular_sidecar",
+    "companies",
     "tracking",
 ]
 
@@ -60,8 +61,10 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "companies.middleware.CompanyMiddleware",  # picks the company's database; before anything reads the user
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "tracking.access.AccessMiddleware",  # role permissions and vehicle access
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -76,6 +79,7 @@ TEMPLATES = [{
         "django.contrib.auth.context_processors.auth",
         "django.contrib.messages.context_processors.messages",
         "tracking.views.fleet_context",
+        "tracking.access.context",
     ]},
 }]
 WSGI_APPLICATION = "fleet_project.wsgi.application"
@@ -127,6 +131,14 @@ else:
     }}
     Path(DATABASES["default"]["NAME"]).parent.mkdir(parents=True, exist_ok=True)
 
+# One database per company: the router sends queries to the signed-in company's database (companies/tenancy.py)
+DATABASE_ROUTERS = ["companies.router.CompanyRouter"]
+# SQLite only: folder for the company databases (default: "companies" next to the main file)
+FLEET_COMPANY_SQLITE_DIR = env("FLEET_COMPANY_SQLITE_DIR", "")
+# Name and sign-in code of the main company, used once when the companies table is created
+FLEET_MAIN_COMPANY_NAME = env("FLEET_MAIN_COMPANY_NAME", "Meltice Technology")
+FLEET_MAIN_COMPANY_CODE = env("FLEET_MAIN_COMPANY_CODE", "meltice")
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -163,7 +175,8 @@ SECURE_REFERRER_POLICY = env("FLEET_REFERRER_POLICY", "strict-origin-when-cross-
 
 # Shared cache (login lockout counters, API throttles) in the main database so every gunicorn worker sees it.
 # Created by `manage.py createcachetable` (run by the install/update scripts and the Docker entrypoint).
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "fleet_cache"}}
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.db.DatabaseCache", "LOCATION": "fleet_cache",
+                      "KEY_FUNCTION": "companies.tenancy.cache_key"}}
 # Only trust X-Forwarded-For when Nginx in front of gunicorn sets it (Hostinger deployment)
 FLEET_TRUST_X_FORWARDED_FOR = env_bool("FLEET_BEHIND_HTTPS_PROXY", False) or env_bool("FLEET_TRUST_X_FORWARDED_FOR", False)
 LOGIN_MAX_FAILURES = int(env("FLEET_LOGIN_MAX_FAILURES", "5"))

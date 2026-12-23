@@ -1,30 +1,40 @@
 {% extends "tracking/base.html" %}
-{% block title %}Sign in · {{ FLEET.SITE_NAME }}{% endblock %}
+{% load static %}
+{% block title %}Sign in · {% if login_company %}{{ login_company.name }}{% else %}{{ FLEET.SITE_NAME }}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'tracking/login.css' %}?v={{ ASSET_V }}">{% endblock %}
 {% block bodyclass %}login{% endblock %}
 {% block mainclass %}{% endblock %}
 {% block content %}
 <div class="dropdown login-theme">
-  <button class="btn btn-sm btn-outline-light theme-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Colour theme"><i class="bi bi-circle-half" data-theme-icon></i></button>
+  <button class="btn btn-sm btn-outline-secondary theme-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Colour theme"><i class="bi bi-circle-half" data-theme-icon></i></button>
   <ul class="dropdown-menu dropdown-menu-end">
     <li><button class="dropdown-item" data-theme-set="light"><i class="bi bi-sun me-2"></i>Light</button></li>
     <li><button class="dropdown-item" data-theme-set="dark"><i class="bi bi-moon-stars me-2"></i>Dark</button></li>
     <li><button class="dropdown-item" data-theme-set="auto"><i class="bi bi-circle-half me-2"></i>Match system</button></li>
   </ul>
 </div>
-<div class="login-wrap">
-  <div class="card p-4" style="width: 360px; max-width: calc(100vw - 32px)">
-    <div class="text-center mb-3">
-      <i class="bi bi-geo-alt-fill" style="font-size: 40px; color: var(--accent)"></i>
-      <h4 class="mb-0">{{ FLEET.SITE_NAME }}</h4>
-      <div class="text-body-secondary small">Connectivity and raw data · {{ FLEET.ENVIRONMENT }}</div>
-    </div>
+<div class="signin">
+  {% include "companies/_login_art.html" with c=login_company %}
+  <div class="signin-form">
     <form method="post">{% csrf_token %}
       <input type="hidden" name="next" value="{{ next }}">
+      {% if login_company.logo_type %}<img class="signin-logo" src="{% url 'login_logo' company=login_company.slug %}?v={{ login_company.branding_version }}" alt="{{ login_company.name }}">
+      {% else %}<i class="bi bi-geo-alt-fill signin-mark"></i>{% endif %}
+      <h1>Sign in</h1>
+      <p class="text-body-secondary mb-4">{% if login_company %}{{ login_company.name }}{% else %}{{ FLEET.SITE_NAME }}{% endif %}</p>
+      {% if unavailable %}<div class="alert alert-warning py-2 small">This company is not available at the moment. Please contact your administrator.</div>{% endif %}
       {% if locked %}<div class="alert alert-warning py-2 small">Too many failed sign-in attempts. Try again in {{ lockout_minutes }} minutes.</div>
+      {% elif form.non_field_errors %}<div class="alert alert-danger py-2 small">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
       {% elif form.errors %}<div class="alert alert-danger py-2 small">Invalid username or password.</div>{% endif %}
-      <div class="mb-2"><label class="form-label small" for="id_username">Username</label><input class="form-control" id="id_username" name="username" autocomplete="username" autocapitalize="none" value="{{ form.username.value|default:'' }}" autofocus required></div>
-      <div class="mb-3"><label class="form-label small" for="id_password">Password</label><input class="form-control" type="password" id="id_password" name="password" autocomplete="current-password" required></div>
-      <button class="btn btn-primary w-100" style="background: var(--accent); border-color: var(--accent)">Sign in</button>
+      {% if other or typed_company or ask_company %}
+      <div class="mb-3"><label class="form-label" for="id_company">Company code <span class="text-body-secondary">(if you know it)</span></label>
+        <input class="form-control" id="id_company" name="company" value="{{ typed_company }}" maxlength="31" autocapitalize="none" autocomplete="organization" spellcheck="false"></div>
+      {% endif %}
+      <div class="mb-3"><label class="form-label" for="id_username">Username</label><input class="form-control" id="id_username" name="username" autocomplete="username" autocapitalize="none" value="{{ form.username.value|default:'' }}" autofocus required></div>
+      <div class="mb-4"><label class="form-label" for="id_password">Password</label><input class="form-control" type="password" id="id_password" name="password" autocomplete="current-password" required></div>
+      <button class="btn btn-primary w-100">Sign in</button>
+      {% if other %}<a class="signin-other" href="{% url 'login' %}">Back</a>
+      {% else %}<a class="signin-other" href="{% url 'login' %}?other=1{% if next %}&amp;next={{ next|urlencode }}{% endif %}">Sign in to another company</a>{% endif %}
     </form>
   </div>
 </div>

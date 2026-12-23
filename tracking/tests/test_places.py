@@ -10,6 +10,8 @@ from django.test import Client, TestCase
 from tracking import places
 from tracking.models import Device, SavedPlace
 
+from .people import viewer
+
 TRIP = {
     "kind": "trip", "name": "", "source": "phone", "latitude": 24.4539, "longitude": 54.3773, "accuracy_m": 6,
     "address": "Corniche Road, Al Khalidiyah, Abu Dhabi", "started_utc": "2026-11-27T06:00:00Z",
@@ -32,8 +34,8 @@ class _Resp(io.BytesIO):
 class PlacesTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.u = User.objects.create_user("driver", password="pw-12345678")
-        self.other = User.objects.create_user("other", password="pw-12345678")
+        self.u = viewer("driver")
+        self.other = viewer("other")
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
         self.c = Client(enforce_csrf_checks=False)
         self.c.login(username="driver", password="pw-12345678")

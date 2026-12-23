@@ -22,9 +22,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from django.db import transaction
 from django.db.models import Max, Min, Q
 from django.utils import timezone
+
+from companies import tenancy
 
 from . import geofence
 from .geofence import haversine_m
@@ -251,7 +252,7 @@ def update_device(device_id: int, now=None, batch: int | None = None) -> bool:
     TimelineState.objects.get_or_create(device_id=device_id)
     recs = AVLRecord.objects.filter(device_id=device_id, valid_fix=True)
     newest = recs.aggregate(m=Max("id"))["m"] or 0
-    with transaction.atomic():
+    with tenancy.atomic():
         st = TimelineState.objects.select_for_update().get(device_id=device_id)
         fresh = recs.filter(id__gt=st.last_record_id).aggregate(m=Min("timestamp_utc"))["m"] if newest > st.last_record_id else None
         if fresh is None and st.caught_up and st.settled:
@@ -382,7 +383,7 @@ def geocode_location(loc: Location) -> Location:
     if loc.osm_key and not loc.custom_name:   # another entrance of a mall that is already known
         twin = Location.objects.filter(osm_key=loc.osm_key).exclude(pk=loc.pk).order_by("id").first()
         if twin:
-            with transaction.atomic():
+            with tenancy.atomic():
                 far = haversine_m(twin.latitude, twin.longitude, loc.latitude, loc.longitude)
                 twin.radius_m = min(1000, max(twin.radius_m, round(far) + 60))
                 twin.save(update_fields=["radius_m"])

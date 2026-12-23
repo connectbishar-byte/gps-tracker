@@ -29,8 +29,9 @@ def csrf_failure(request, reason=""):
                              "reason": reason}, status=403)
 
     login_url = reverse("login")
-    if request.path in (login_url, reverse("logout")):
-        if request.path == login_url:
+    if request.path.startswith(login_url) or request.path == reverse("logout"):
+        if request.path != reverse("logout"):
+            login_url = request.path
             messages.warning(request, "The sign-in page had expired. Please sign in again.")
         target = login_url
         nxt = request.POST.get("next") or request.GET.get("next")

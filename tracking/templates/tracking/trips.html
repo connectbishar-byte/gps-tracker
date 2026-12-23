@@ -3,7 +3,7 @@
 {% block mainclass %}content-flush{% endblock %}
 {% block head %}{% load static %}<link rel="stylesheet" href="{% static 'tracking/places.css' %}?v={{ ASSET_V }}"><link rel="stylesheet" href="{% static 'tracking/trips.css' %}?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-<div class="places-wrap" id="trips" data-csrf="{{ csrf_token }}" data-staff="{{ user.is_staff|yesno:'1,0' }}" data-today="{{ today }}"
+<div class="places-wrap" id="trips" data-csrf="{{ csrf_token }}" data-staff="{{ can.history.manage|yesno:'1,0' }}" data-today="{{ today }}"
   data-timeline="{% url 'api_timeline' %}" data-frequent="{% url 'api_frequent' %}" data-location="{% url 'api_location' 0 %}"
   data-places="{% url 'place-list' %}" data-csv="{% url 'trips_csv' %}">
   <section class="places-side trips-side">

@@ -12,6 +12,8 @@ from django.utils import timezone
 from tracking import assistant, assistant_tools, integrations, places, timeline
 from tracking.models import AVLRecord, Device, Geofence, Location, RawPacket, SavedPlace, TripLog, Visit
 
+from .people import viewer
+
 HOME, MALL, SITE = (24.3900, 54.7000), (24.4500, 54.6500), (24.3500, 54.5000)
 
 
@@ -126,7 +128,7 @@ class TimelineTests(TestCase):
         self.dev = Device.objects.create(imei="356307042441013", name="Jeep", plate="AD 1", record_count=1)
         self.pkt = RawPacket.objects.create(device=self.dev, hex="00", size=1, sha256="x")
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         self.c = Client()
         self.c.force_login(self.staff)
         self.now = timezone.now().replace(microsecond=0)

@@ -11,6 +11,8 @@ from tracking import codec, geofence, ingest, integrations, whatsapp
 from tracking.models import Device, Geofence, GeofenceEvent, GeofenceState
 from tracking.simulator import make_record
 
+from .people import viewer
+
 # Abu Dhabi Corniche, ~ 1 km zone
 CENTER = (24.4700, 54.3400)
 INSIDE = (24.4705, 54.3402)
@@ -180,7 +182,7 @@ class PageTests(TestCase):
     def setUp(self):
         cache.clear()
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         self.dev = Device.objects.create(imei="356307042441099", name="Jeep Wrangler")
         self.c = Client()
         self.c.login(username="ops", password="pw-12345678")
