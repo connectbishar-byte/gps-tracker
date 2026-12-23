@@ -15,18 +15,19 @@ import json
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, user_passes_test
-from django.db import transaction
+from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from companies import tenancy
+
 from . import geofence, integrations, whatsapp
+from .access import can, needs
 from .models import Device, Geofence, GeofenceEvent, GeofenceState
 
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 
 
 def _json_body(request) -> dict:
@@ -56,9 +57,9 @@ def geofences_page(request):
                  "fix": d.last_fix_ts.isoformat() if d.last_fix_ts else None}
                 for d in Device.objects.filter(enabled=True).exclude(model="SIMULATOR")]
     return render(request, "tracking/geofences.html", {
-        "nav": "geofences", "can_edit": request.user.is_staff, "wa": whatsapp.status(),
+        "nav": "geofences", "can_edit": can(request.user, "geofences.manage"), "wa": whatsapp.status(),
         "page_data": {"fences": fences, "vehicles": vehicles, "events": _events(),
-                      "can_edit": request.user.is_staff},
+                      "can_edit": can(request.user, "geofences.manage")},
     })
 
 
@@ -70,7 +71,7 @@ def _apply(fence: Geofence, data: dict, user) -> tuple[Geofence | None, list[str
     known = set(Device.objects.filter(pk__in=ids).values_list("pk", flat=True))
     if set(ids) - known:
         return None, ["Unknown vehicle."]
-    with transaction.atomic():
+    with tenancy.atomic():
         before = (fence.shape, fence.center_lat, fence.center_lon, fence.radius_m, fence.points) if fence.pk else None
         before_devices = set(fence.devices.values_list("pk", flat=True)) if fence.pk else None
         for k, v in clean.items():
@@ -92,7 +93,7 @@ def api_geofences(request):
         return JsonResponse({"fences": [geofence.as_dict(f) for f in Geofence.objects.prefetch_related("devices")]})
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
-    if not request.user.is_staff:
+    if not can(request.user, "geofences.manage"):
         return JsonResponse({"detail": "Only admins can add zones."}, status=403)
     fence, errors = _apply(Geofence(), _json_body(request), request.user)
     if errors:
@@ -101,7 +102,7 @@ def api_geofences(request):
 
 
 @login_required
-@staff_required
+@needs("geofences.manage")
 @require_POST
 def api_geofence_update(request, pk):
     fence, errors = _apply(get_object_or_404(Geofence, pk=pk), _json_body(request), request.user)
@@ -111,7 +112,7 @@ def api_geofence_update(request, pk):
 
 
 @login_required
-@staff_required
+@needs("geofences.manage")
 @require_POST
 def api_geofence_delete(request, pk):
     get_object_or_404(Geofence, pk=pk).delete()
@@ -153,7 +154,7 @@ def settings_context() -> dict:
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_whatsapp(request):
     user = request.user.get_username()
@@ -196,7 +197,7 @@ def settings_whatsapp(request):
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_whatsapp_test(request):
     now = timezone.localtime().strftime("%d %b %H:%M")

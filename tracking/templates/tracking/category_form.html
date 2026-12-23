@@ -1,0 +1,18 @@
+{% extends "tracking/base.html" %}
+{% block title %}{% if c %}{{ c.name }}{% else %}Add category{% endif %} · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-3">
+  <a href="{% url 'categories' %}" class="btn btn-sm btn-outline-secondary" aria-label="Back"><i class="bi bi-arrow-left"></i></a>
+  <h5 class="m-0">{% if c %}{{ c.name }}{% else %}Add category{% endif %}</h5>
+</div>
+<form method="post" class="card" style="max-width: 760px">{% csrf_token %}
+  <div class="card-body">
+    <div class="row g-3">{% include "tracking/_fleet_field.html" with f=form.name %}{% include "tracking/_fleet_field.html" with f=form.color cls="col-sm-2" %}{% include "tracking/_fleet_field.html" with f=form.description cls="col-12" %}</div>
+    <div class="fw-semibold small mt-3 mb-1">Vehicles in this category</div>
+    <div class="ticks tall">{% for o in form.vehicles %}<div class="form-check">{{ o.tag }} <label class="form-check-label small" for="{{ o.id_for_label }}">{{ o.choice_label }}</label></div>
+      {% empty %}<div class="small text-body-secondary">No vehicles yet.</div>{% endfor %}</div>
+    <div class="form-text small">A vehicle is in one category at a time.</div>
+  </div>
+  <div class="card-footer"><button class="btn btn-primary btn-sm"><i class="bi bi-check2"></i> Save</button></div>
+</form>
+{% endblock %}

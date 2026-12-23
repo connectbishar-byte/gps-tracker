@@ -11,6 +11,8 @@ from tracking.models import AlertEvent, AlertRule, Device, Driver, Incident
 from tracking.tests.test_geofence import fleet
 from tracking.tests.test_rules import frame, setup_wa
 
+from .people import viewer
+
 
 @fleet()
 class IncidentRuleTests(TestCase):
@@ -103,7 +105,7 @@ class IncidentFlowTests(TestCase):
         ev = AlertEvent.objects.create(rule=self.rule, rule_name="Crash", kind="crash", device=self.dev,
                                        timestamp_utc=timezone.now(), text="crash", latitude=24.4, longitude=54.3)
         self.inc = incidents.open_from_alert(self.rule, self.dev, ev)
-        self.user = User.objects.create_user("ops", password="pw-123456")
+        self.user = viewer("ops", "Dispatcher", password="pw-123456")
         self.c = Client()
         self.c.force_login(self.user)
 

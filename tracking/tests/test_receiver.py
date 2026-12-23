@@ -13,6 +13,8 @@ from tracking.models import AVLRecord, Connection, Device, PortEvent, RawPacket
 from tracking.receiver import Receiver
 from tracking.simulator import DeviceClient, make_record, run_connectivity_suite
 
+from .people import viewer
+
 IMEI = "356307042441013"
 
 
@@ -223,7 +225,7 @@ class ReceiverTests(TransactionTestCase):
 class WebTests(TransactionTestCase):
     def setUp(self):
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         d = Device.objects.create(imei=IMEI, name="Bench")
         conn = Connection.objects.create(device=d, remote="t", handshake="accepted")
         ingest.ingest_frame(conn.id, d.id, IMEI, codec.encode_frame([make_record(24.39, 54.71, 30, 10)]))
@@ -245,7 +247,7 @@ class WebTests(TransactionTestCase):
     def test_raw_restricted_and_export_masks_imei(self):
         c = Client()
         c.login(username="viewer", password="pw-12345678")
-        self.assertEqual(c.get("/raw/").status_code, 302)
+        self.assertEqual(c.get("/raw/").status_code, 403)
         c.login(username="ops", password="pw-12345678")
         csv = c.get("/raw/?export=csv").content.decode()
         self.assertNotIn(IMEI, csv)
@@ -255,7 +257,7 @@ class WebTests(TransactionTestCase):
 class ApiTests(TransactionTestCase):
     def setUp(self):
         self.staff = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         self.dev = Device.objects.create(imei=IMEI, name="Bench")
         conn = Connection.objects.create(device=self.dev, remote="1.2.3.4:5", handshake="accepted")
         ingest.ingest_frame(conn.id, self.dev.id, IMEI, codec.encode_frame([make_record(24.39, 54.71, 30, 10)]))
@@ -338,7 +340,7 @@ class ApiTests(TransactionTestCase):
         self.assertContains(page, 'data-theme-set="dark"')
         v = Client()
         v.login(username="viewer", password="pw-12345678")
-        self.assertEqual(v.get("/terminal/").status_code, 302)
+        self.assertEqual(v.get("/terminal/").status_code, 403)
         anon = Client()
         for _ in range(settings.LOGIN_MAX_FAILURES):
             anon.post("/login/", {"username": "ops", "password": "wrong"})

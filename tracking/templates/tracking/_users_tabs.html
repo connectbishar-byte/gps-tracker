@@ -1,0 +1,10 @@
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="m-0 me-auto"><i class="bi bi-people"></i> Users and roles</h5>
+  {% if can.audit.view and can.reports.view %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'reports' %}?report=access"><i class="bi bi-file-earmark-bar-graph"></i> Access report</a>{% endif %}
+  {% if tab == 'roles' %}<a class="btn btn-primary btn-sm" href="{% url 'role_new' %}"><i class="bi bi-plus-lg"></i> Add role</a>
+  {% else %}<a class="btn btn-primary btn-sm" href="{% url 'user_new' %}"><i class="bi bi-person-plus"></i> Add user</a>{% endif %}
+</div>
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item"><a class="nav-link {% if tab == 'users' %}active{% endif %}" href="{% url 'users' %}">Users</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab == 'roles' %}active{% endif %}" href="{% url 'roles' %}">Roles</a></li>
+</ul>

@@ -11,6 +11,8 @@ from django.utils import timezone
 from tracking import assistant, integrations
 from tracking.models import Connection, Device
 
+from .people import viewer
+
 AKEY = "sk-ant-test-0123456789abcdefWXYZ"
 
 
@@ -22,7 +24,7 @@ class AssistantTests(TestCase):
     def setUp(self):
         cache.clear()
         self.admin = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         self.c = Client()
         self.c.login(username="ops", password="pw-12345678")
         now = timezone.now()

@@ -28,11 +28,12 @@
       <tr><th>Packets / records / errors</th><td>{{ d.packet_count }} / {{ d.record_count }} / <span class="{% if d.error_count %}text-danger{% endif %}">{{ d.error_count }}</span></td></tr>
       {% if d.last_error %}<tr><th>Last error</th><td class="text-danger small">{{ d.last_error }}</td></tr>{% endif %}
     </table></div>
-    {% if user.is_staff %}
+    {% if can.devices.manage %}
     <div class="card"><div class="card-header">Edit</div><div class="card-body">
       <form method="post">{% csrf_token %}
         {% for f in form %}<div class="mb-2">
           {% if f.field.widget.input_type == 'checkbox' %}<div class="form-check">{{ f }} <label class="form-check-label small" for="{{ f.id_for_label }}">{{ f.label }}</label></div>
+          {% elif f.field.widget.input_type == 'select' %}<label class="form-label small mb-0" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
           {% else %}<label class="form-label small mb-0">{{ f.label }}</label><input class="form-control form-control-sm" name="{{ f.html_name }}" value="{{ f.value|default_if_none:'' }}">{% endif %}
           {% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endfor %}
         <button class="btn btn-sm btn-primary">Save</button>

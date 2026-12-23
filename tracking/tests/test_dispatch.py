@@ -8,6 +8,8 @@ from django.utils import timezone
 from tracking import dispatch, fleet
 from tracking.models import Device, Driver, Job
 
+from .people import viewer
+
 
 def vehicle(name, imei, lat, lon, **kw):
     return Device.objects.create(imei=imei, name=name, last_fix_lat=lat, last_fix_lon=lon,
@@ -61,7 +63,7 @@ class DispatchTests(TestCase):
         self.assertEqual(list(self.job.events.values_list("status", flat=True)), ["assigned", "picked_up", "delivered"])
 
     def test_cancelled_link_dies_and_driver_permissions(self):
-        u = User.objects.create_user("ali", password="pw-123456")
+        u = viewer("ali", password="pw-123456")
         self.drv.user = u
         self.drv.save()
         self.job.device, self.job.driver, self.job.status = self.near, self.drv, "assigned"
@@ -72,7 +74,7 @@ class DispatchTests(TestCase):
         c.post(f"/dispatch/{self.job.pk}/action/", {"action": "picked_up"})
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, "picked_up")
-        other = User.objects.create_user("x", password="pw-123456")
+        other = viewer("x", password="pw-123456")
         c.force_login(other)
         self.assertEqual(c.post(f"/dispatch/{self.job.pk}/action/", {"action": "failed"}).status_code, 403)
         self.c.post(f"/dispatch/{self.job.pk}/action/", {"action": "cancelled"})

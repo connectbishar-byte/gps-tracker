@@ -14,7 +14,7 @@ Recommendation: vehicles that are enabled, marked Available or In use, have a GP
 active job, nearest to the pickup first (straight-line distance). ETA is a rough estimate: straight-line distance x 1.3
 at 45 km/h (a routing provider with traffic is a pending decision in the scope).
 
-Status changes: staff, or the job's driver (a Driver linked to the user's login), may move a job along. Every change is
+Status changes: users who manage dispatch, or the job's driver (a Driver linked to the user's login), may move a job along. Every change is
 kept as a JobEvent. Assigning a vehicle with a different current driver changes nothing on the Fleet page; the job just
 records who drives it.
 """
@@ -27,16 +27,21 @@ from datetime import timedelta
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from rest_framework import permissions, serializers, viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from companies import tenancy
+
 from . import fleet
+from .access import Needs, can
+from . import scope
 from .models import Device, Driver, Job, JobEvent
 
 log = logging.getLogger("fleet.dispatch")
@@ -107,7 +112,7 @@ def set_status(job: Job, status: str, user: str = "", text: str = "", lat=None, 
 
 
 def can_drive(user, job) -> bool:
-    if user.is_staff:
+    if can(user, "dispatch.manage"):
         return True
     return bool(job.driver_id and job.driver.user_id and job.driver.user_id == user.pk)
 
@@ -155,7 +160,7 @@ def jobs_page(request):
                      "late": bool(j.due_by and j.status not in ("delivered", "cancelled", "failed") and timezone.now() > j.due_by)})
     counts = {s: Job.objects.filter(status=s).count() for s in ("new", "assigned", "picked_up")}
     return render(request, "tracking/dispatch.html", {"nav": "dispatch", "rows": rows, "show": show, "counts": counts,
-                                                      "can_edit": request.user.is_staff})
+                                                      "can_edit": can(request.user, "dispatch.manage")})
 
 
 @login_required
@@ -163,7 +168,7 @@ def job_page(request, pk=None):
     job = get_object_or_404(Job.objects.select_related("device", "driver"), pk=pk) if pk else None
     form = JobForm(request.POST or None, instance=job)
     if request.method == "POST" and "save" in request.POST:
-        if not request.user.is_staff:
+        if not can(request.user, "dispatch.manage"):
             return HttpResponse(status=403)
         if form.is_valid():
             new = not form.instance.pk
@@ -180,7 +185,7 @@ def job_page(request, pk=None):
                 set_status(j, "assigned", request.user.get_username(), f"Vehicle {j.device.name}")
             messages.success(request, f"{j.reference} saved.")
             return redirect("job", pk=j.pk)
-    ctx = {"nav": "dispatch", "job": job, "form": form, "can_edit": request.user.is_staff}
+    ctx = {"nav": "dispatch", "job": job, "form": form, "can_edit": can(request.user, "dispatch.manage")}
     if job:
         target = (job.pickup_lat, job.pickup_lon) if job.status in ("new", "assigned") else (job.dropoff_lat, job.dropoff_lon)
         ctx.update({"events": job.events.all(), "recommended": recommend(job) if job.status in ("new", "assigned") else [],
@@ -198,7 +203,7 @@ def job_action(request, pk):
         return HttpResponse(status=403)
     user, act = request.user.get_username(), request.POST.get("action")
     text = request.POST.get("text", "").strip()
-    if act == "assign" and request.user.is_staff:
+    if act == "assign" and can(request.user, "dispatch.manage"):
         v = get_object_or_404(Device, pk=request.POST.get("device"))
         if Job.objects.filter(device=v, status__in=Job.ACTIVE).exclude(pk=job.pk).exists() and not request.POST.get("force"):
             messages.warning(request, f"{v.name} is already on another active job.")
@@ -208,7 +213,7 @@ def job_action(request, pk):
         job.save()
         set_status(job, "assigned", user, f"Vehicle {v.name}" + (f", driver {job.driver.name}" if job.driver else ""))
     elif act in ("picked_up", "failed", "cancelled", "new"):
-        if act in ("cancelled", "new") and not request.user.is_staff:
+        if act in ("cancelled", "new") and not can(request.user, "dispatch.manage"):
             return HttpResponse(status=403)
         set_status(job, act, user, text)
     elif act == "delivered":
@@ -216,7 +221,7 @@ def job_action(request, pk):
         job.pod_notes = text
         set_status(job, "delivered", user, f"Received by {job.pod_name}" if job.pod_name else text)
     elif act == "send_link":
-        if not request.user.is_staff:
+        if not can(request.user, "dispatch.manage"):
             return HttpResponse(status=403)
         if not job.customer_phone:
             messages.warning(request, "Add the customer's phone number first.")
@@ -253,24 +258,41 @@ def _public(job: Job) -> dict:
 
 
 def _job_for_token(token):
-    job = Job.objects.select_related("device").filter(tracking_token=token).first()
-    if not job or not link_active(job):
-        raise Http404("This tracking link is not valid any more.")
-    return job
+    """(company, job): the link carries no company, so ask each one. Remembered, because the page refreshes itself."""
+    key = f"track-company:{token[:60]}"
+    with tenancy.use(None), scope.use(None):
+        known = cache.get(key)
+        companies = tenancy.ready_companies()
+        companies.sort(key=lambda c: getattr(c, "slug", "") != known)
+    for company in companies:
+        with tenancy.use(company), scope.use(None):
+            job = Job.objects.select_related("device").filter(tracking_token=token).first()
+        if job:
+            if not link_active(job):
+                break
+            slug = getattr(company, "slug", "")
+            if slug != known:
+                with tenancy.use(None):
+                    cache.set(key, slug, 3600)
+            return company, job
+    raise Http404("This tracking link is not valid any more.")
 
 
 def track_page(request, token):
     try:
-        job = _job_for_token(token)
+        company, job = _job_for_token(token)
     except Http404:
         return render(request, "tracking/track_public.html", {"expired": True}, status=404)
-    resp = render(request, "tracking/track_public.html", {"d": _public(job), "token": token})
+    with tenancy.use(company), scope.use(None):
+        resp = render(request, "tracking/track_public.html", {"d": _public(job), "token": token})
     resp["X-Robots-Tag"] = "noindex"
     return resp
 
 
 def track_data(request, token):
-    return JsonResponse(_public(_job_for_token(token)))
+    company, job = _job_for_token(token)
+    with tenancy.use(company), scope.use(None):
+        return JsonResponse(_public(job))
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +321,7 @@ class JobViewSet(viewsets.ModelViewSet):
     """Dispatch jobs. ?status=..., ?active=1. POST /{id}/status/ {"status": "assigned|picked_up|delivered|failed|cancelled",
     "text": "", "pod_name": ""}; GET /{id}/recommend/ lists eligible vehicles nearest the pickup."""
     serializer_class = JobSerializer
-    permission_classes = [fleet.StaffWriteOrReadOnly]
+    permission_classes = [Needs("dispatch.manage")]
 
     def get_queryset(self):
         qs = Job.objects.select_related("device", "driver")

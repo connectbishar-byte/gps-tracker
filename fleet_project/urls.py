@@ -1,9 +1,9 @@
 from django.contrib import admin
-from django.contrib.auth import views as auth_views
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
-from tracking import alerts_views, dispatch, driverscore, fleet, geofence_views, incidents, maintenance, timeline_views, vehicledash, views
+from companies import views as companies_views
+from tracking import alerts_views, categories, dispatch, driverscore, fleet, geofence_views, incidents, maintenance, reports, timeline_views, users, vehicledash, views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
@@ -29,6 +29,7 @@ urlpatterns = [
     path("settings/whatsapp/test/", geofence_views.settings_whatsapp_test, name="settings_whatsapp_test"),
     path("settings/whatsapp/test-send/", alerts_views.settings_test_send, name="settings_whatsapp_test_send"),
     path("whatsapp/webhook/", alerts_views.whatsapp_webhook, name="whatsapp_webhook"),
+    path("whatsapp/webhook/<slug:company>/", alerts_views.whatsapp_webhook, name="whatsapp_webhook_company"),
     path("alerts/", alerts_views.alerts_page, name="alerts"),
     path("alerts/new/", alerts_views.rule_edit, name="alert_rule_new"),
     path("alerts/<int:pk>/", alerts_views.rule_edit, name="alert_rule_edit"),
@@ -57,7 +58,7 @@ urlpatterns = [
     path("maintenance/orders/<int:pk>/", maintenance.order_edit, name="order_edit"),
     path("maintenance/expenses/new/", maintenance.expense_edit, name="expense_new"),
     path("maintenance/expenses/<int:pk>/", maintenance.expense_edit, name="expense_edit"),
-    path("reports/", maintenance.reports_page, name="reports"),
+    path("reports/", reports.reports_page, name="reports"),
     path("fleet/", fleet.fleet_page, name="fleet"),
     path("fleet/vehicles/<int:pk>/", fleet.vehicle_page, name="fleet_vehicle"),
     path("fleet/drivers/new/", fleet.driver_page, name="fleet_driver_new"),
@@ -82,7 +83,28 @@ urlpatterns = [
     path("api/receiver/", views.api_receiver, name="api_receiver"),
     path("api/assistant/context/", views.api_assistant_context, name="api_assistant_context"),
     path("api/assistant/chat/", views.api_assistant_chat, name="api_assistant_chat"),
-    path("login/", views.ThrottledLoginView.as_view(), name="login"),
-    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path("login/", companies_views.SignInView.as_view(), name="login"),
+    path("login/<slug:company>/", companies_views.SignInView.as_view(), name="login_company"),
+    path("login/<slug:company>/image/", companies_views.login_image, {"kind": "login_image"}, name="login_image"),
+    path("login/<slug:company>/logo/", companies_views.login_image, {"kind": "logo"}, name="login_logo"),
+    path("logout/", companies_views.SignOutView.as_view(), name="logout"),
+    path("settings/login-screen/", companies_views.login_screen, name="login_screen"),
+    path("companies/", companies_views.companies_page, name="companies"),
+    path("companies/new/", companies_views.company_edit, name="company_new"),
+    path("companies/<int:pk>/", companies_views.company_edit, name="company_edit"),
+    path("companies/<int:pk>/retry/", companies_views.company_retry, name="company_retry"),
+    path("companies/<int:pk>/login-screen/", companies_views.login_screen, name="company_login_screen"),
+    path("users/", users.users_page, name="users"),
+    path("users/new/", users.user_edit, name="user_new"),
+    path("users/<int:pk>/", users.user_edit, name="user_edit"),
+    path("users/<int:pk>/password/", users.user_password, name="user_password"),
+    path("users/roles/", users.roles_page, name="roles"),
+    path("users/roles/new/", users.role_edit, name="role_new"),
+    path("users/roles/<int:pk>/", users.role_edit, name="role_edit"),
+    path("users/roles/<int:pk>/delete/", users.role_delete, name="role_delete"),
+    path("categories/", categories.categories_page, name="categories"),
+    path("categories/new/", categories.category_edit, name="category_new"),
+    path("categories/<int:pk>/", categories.category_edit, name="category_edit"),
+    path("categories/<int:pk>/delete/", categories.category_delete, name="category_delete"),
     path("admin/", admin.site.urls),
 ]

@@ -21,20 +21,22 @@ import logging
 
 from django import forms
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
-from rest_framework import permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from . import rules, whatsapp
+from companies import tenancy
+from companies.models import Company
+
+from .access import Needs, can, needs
 from .models import AlertEvent, AlertRule, AlertRuleState, Device, Geofence, WhatsAppMessage
 
 log = logging.getLogger("fleet.alerts")
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 
 
 # ---------------------------------------------------------------------------
@@ -116,13 +118,13 @@ def alerts_page(request):
     for e in events:
         e.kind_label = kinds.get(e.kind, e.kind)
     return render(request, "tracking/alerts.html", {
-        "nav": "alerts", "rules": rule_list, "events": events, "can_edit": request.user.is_staff,
+        "nav": "alerts", "rules": rule_list, "events": events, "can_edit": can(request.user, "alerts.manage"),
         "wa": whatsapp.status(), "tab": request.GET.get("tab", "rules"),
     })
 
 
 @login_required
-@staff_required
+@needs("alerts.manage")
 def rule_edit(request, pk=None):
     rule = get_object_or_404(AlertRule, pk=pk) if pk else None
     if request.method == "POST":
@@ -149,7 +151,7 @@ def rule_edit(request, pk=None):
 
 
 @login_required
-@staff_required
+@needs("alerts.manage")
 @require_POST
 def rule_delete(request, pk):
     rule = get_object_or_404(AlertRule, pk=pk)
@@ -159,7 +161,7 @@ def rule_delete(request, pk):
 
 
 @login_required
-@staff_required
+@needs("alerts.manage")
 @require_POST
 def rule_toggle(request, pk):
     rule = get_object_or_404(AlertRule, pk=pk)
@@ -169,7 +171,7 @@ def rule_toggle(request, pk):
 
 
 @login_required
-@staff_required
+@needs("alerts.manage")
 @require_POST
 def rule_test(request, pk):
     return JsonResponse(rules.send_test(get_object_or_404(AlertRule, pk=pk)))
@@ -179,7 +181,19 @@ def rule_test(request, pk):
 # Meta WhatsApp Cloud API
 # ---------------------------------------------------------------------------
 @csrf_exempt
-def whatsapp_webhook(request):
+def whatsapp_webhook(request, company=None):
+    """Meta posts here. /whatsapp/webhook/ is the main company, /whatsapp/webhook/<code>/ the other companies."""
+    if company:
+        found = Company.objects.filter(slug=company, status="ready").defer("login_image", "logo").first()
+        if found is None:
+            return HttpResponse(status=404)
+        with tenancy.use(found):
+            return _webhook(request)
+    with tenancy.use(None):
+        return _webhook(request)
+
+
+def _webhook(request):
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token")
@@ -232,7 +246,7 @@ def send_what(what: str, data, source: str) -> tuple[dict, int]:
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_test_send(request):
     data = request.POST.copy()
@@ -245,7 +259,7 @@ def settings_test_send(request):
 
 def _api(what_fn):
     @api_view(["POST"])
-    @permission_classes([permissions.IsAdminUser])
+    @permission_classes([Needs("alerts.manage", "alerts.manage")])
     def view(request):
         data = request.data if isinstance(request.data, dict) else {}
         result, code = send_what(what_fn(data), data, "api")

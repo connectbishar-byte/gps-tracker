@@ -24,7 +24,8 @@ Scripts / other systems ◀── REST API /api/v1/ (token or session auth, Swag
 |---|---|
 | **Port terminal**: live view of everything reaching port 5027 — connections, every RX/TX byte as HEX, IMEI handshake, decoded frame summary, ACKs, errors, non-Teltonika traffic (scanners, browsers), disconnects. Filter, pause, hex dump, scroll back, save as .log | web **Port terminal**, `manage.py port_monitor` (SSH) |
 | **REST API** v1: auth token, devices (CRUD), history, records + I/O, raw packets + re-decode, connections, port events (live tail), receiver status, connectivity tests | `tracking/api.py`, `/api/docs/`, `docs/API.md` |
-| **Sign-in**: username + password, lockout after 5 failures, change password, roles (admin / staff / raw-data viewer / viewer) | `/login/`, user menu, `/admin/` |
+| **Companies**: one database per company, chosen by the login; own sign-in screen with a changeable picture and logo | `/companies/`, `/login/<code>/`, Settings → Sign-in screen |
+| **Users**: roles and permissions, vehicle access per category or vehicle, lockout after 5 failures | `/users/`, `/categories/`, user menu |
 | **Light / dark theme** (or follow the system), remembered per browser | theme button in the top bar |
 | **SQL Server** database (2019/2022, Express is enough): least-privilege app login, setup + backup commands | `manage.py mssql_setup`, `manage.py mssql_backup` |
 | Codec 8 / 8E parser, CRC-16/IBM, framing, encoder | `tracking/codec.py` |
@@ -177,7 +178,7 @@ Settings shows the default and when the last purge ran.
 
 ## Port terminal — see everything arriving on the port
 
-Web: **Port terminal** in the left menu (staff and `raw_data` users). Each line is one event:
+Web: **Port terminal** in the left menu (permission *Raw data*). Each line is one event:
 
 | Label | Meaning |
 |---|---|
@@ -343,9 +344,18 @@ service marked Done moves its plan forward); expenses by category (fuel, tolls, 
 fuel consumption in L/100 km between full-tank fills. A fill more than 30 % above the vehicle's usual is flagged
 **Check** — a suspected anomaly, never a confirmed theft. Service reminders go out with the document reminders.
 
-**Reports** (`/reports/`): utilization / mileage / idle time, trips with their drivers, costs per vehicle (AED and
-AED per km), maintenance, and device availability (hours with data, offline and power-cut alerts) for any date
-range, each with **CSV** and **Print / PDF**.
+**Reports** (`/reports/`): every report has a date range, filters for category and vehicle, and **Excel**, **CSV** and
+**Print / PDF**. Users see only the vehicles they have access to.
+
+| Group | Reports |
+|---|---|
+| Vehicle tracking | every trip (driver, start and end place, km, driving time, speeds, time stopped), daily summary per vehicle, stops and visits, position log of one vehicle |
+| Fleet | vehicle categories, utilization / mileage / idle time, trips with driver score, costs, maintenance, device availability, dispatch jobs |
+| Safety | alerts, geofence crossings, incidents |
+| Users and access | users, roles and permissions, who can see which vehicle, sign-ins and changes |
+| Companies | all companies (owner of the main company) |
+
+A report is one function in `tracking/reports.py`, listed in `REPORTS`.
 
 ## Fleet registry — vehicles, drivers, assignments, documents
 
@@ -461,14 +471,37 @@ see `.env.example`. Key ones: `FLEET_DB_ENGINE` (`mssql` default, `sqlite` for a
 `FLEET_PUBLIC_GPS_HOST/PORT` (what the device is configured with), `FLEET_MAX_CONNECTIONS`,
 `FLEET_CONNECTS_PER_MINUTE_PER_IP`, `FLEET_READ_TIMEOUT`, `FLEET_STALE_AFTER_SECONDS`.
 
+## Companies: one database each
+
+* The database in `.env` belongs to the **main company** (`FLEET_MAIN_COMPANY_NAME`, code `FLEET_MAIN_COMPANY_CODE`). Its owner
+  adds companies on `/companies/`; each gets its own database `<main database>_<code>` with its own vehicles, users, roles,
+  categories, alert rules, WhatsApp and AI keys. Nothing is shared between companies.
+* **Signing in** opens the company the username belongs to. `/login/<code>/` is a company's own sign-in screen; its
+  administrator changes the picture, logo and text under *Settings → Sign-in screen*. If the same username and password exist
+  in two companies, the company code is asked for.
+* **Trackers** all use the same server and port. The receiver finds the company from the IMEI, which can be registered with
+  one company only. A suspended company cannot sign in; its trackers' data is still stored.
+* **SQL Server**: the app login needs permission to create databases, once:
+  `ALTER SERVER ROLE dbcreator ADD MEMBER [fleet_app];` or `manage.py mssql_setup --allow-companies`. Without it the
+  Companies page shows the SQL to run by hand.
+* **Commands**: `manage.py migrate` updates every company. Other commands work on the main company;
+  `manage.py for_company <code> <command>` runs one for another company. `mssql_backup` backs up all databases.
+* **For developers**: see the rules at the top of `companies/tenancy.py`, `tracking/scope.py` and `tracking/access.py`. A new
+  page needs a line in `URL_PERMISSIONS`, otherwise it is refused.
+
 ## Users and access
 
 * Everything (web and API) requires login with a username and password; API clients use a token.
   After 5 failed sign-ins the username is locked for 15 minutes (`FLEET_LOGIN_*`).
-* Roles: **Administrator** (superuser: manage users in the user menu → *Manage users*), **Staff**
-  (register devices, run self-tests, raw data), **Raw-data viewer** (member of the `raw_data` group:
-  raw packets + port terminal), **Viewer** (map, history, records; IMEIs masked).
-* Create users in *Manage users* (`/admin/`); everyone can change their own password from the user menu.
+* **Roles** (`/users/roles/`): a role is a set of permissions. Administrator, Fleet manager, Dispatcher, Viewer and Driver
+  exist from the start; add your own or change them. Administrator always has everything in its company.
+* **Users** (`/users/`): administrators add local users, give each a role, and choose *All vehicles* or only some
+  **categories** and single vehicles. A limited user sees nothing of other vehicles: maps, history, reports, alerts, API.
+  New users must choose their own password at the first sign-in.
+* **Vehicle categories** (`/categories/`): a vehicle is in one category. Users limited to a category also get the
+  vehicles that are added to it later.
+* **Owner**: a superuser (`manage.py createsuperuser`). In the main company the owner also manages the companies.
+* Accounts made with `createsuperuser` or on `/admin/` without a role: staff count as Administrator, others see no vehicles.
 * Raw CSV export masks IMEIs (`3563*******1013`).
 * The IMEI allow-list identifies devices; it is **not** authentication. Use carrier restrictions /
   a controlled test network, and evaluate device TLS before production.
@@ -486,4 +519,4 @@ see `.env.example`. Key ones: `FLEET_DB_ENGINE` (`mssql` default, `sqlite` for a
 
 ## Not in Phase 1
 
-Multi-tenancy, billing, mobile apps, remote immobilisation, Codec 12 commands, CAN/OBD.
+Billing, mobile apps, remote immobilisation, Codec 12 commands, CAN/OBD.

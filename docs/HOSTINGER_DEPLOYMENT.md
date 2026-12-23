@@ -162,6 +162,9 @@ Connect from your PC with SSMS / Azure Data Studio through an SSH tunnel (port 1
 Never open 1433 in UFW or the hPanel firewall. `FLEET_DB_EXTRA=TrustServerCertificate=yes` is right for the
 local Docker server; for a remote server with a proper certificate use `Encrypt=yes`.
 
+**More companies:** each company added on the website gets its own database. Allow that once, in the sa console:
+`ALTER SERVER ROLE dbcreator ADD MEMBER [fleet_app];`
+
 Quick trial without SQL Server: `sudo DB_MODE=sqlite bash deploy/hostinger/install.sh`.
 
 ## 8. Operations
@@ -179,7 +182,7 @@ Quick trial without SQL Server: `sudo DB_MODE=sqlite bash deploy/hostinger/insta
   and restarts both services. The first update after this release adds two columns to the parameter table and
   fills them from existing records; on a large table that can take a few minutes.
 * Logs rotate automatically (5 × 5 MB per process) and also go to `journalctl`.
-* Change the admin password after first login (`/admin/` → Users).
+* Change the admin password after first login (user menu → Change password).
 
 ## 9. Rollback
 

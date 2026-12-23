@@ -1,0 +1,20 @@
+{% extends "tracking/base.html" %}
+{% block title %}Vehicle categories · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h5 class="m-0 me-auto"><i class="bi bi-tags"></i> Vehicle categories</h5>
+  {% if can.reports.view %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'reports' %}?report=categories"><i class="bi bi-file-earmark-bar-graph"></i> Report</a>{% endif %}
+  <a class="btn btn-primary btn-sm" href="{% url 'category_new' %}"><i class="bi bi-plus-lg"></i> Add category</a>
+</div>
+<div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+  <thead><tr><th>Category</th><th>Vehicles</th><th>Users limited to it</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td><a class="cat" href="{% url 'category_edit' r.c.pk %}"><i style="background: {{ r.c.color }}"></i><b>{{ r.c.name }}</b></a><div class="small text-body-secondary">{{ r.c.description }}</div></td>
+    <td>{% if r.vehicles %}<b>{{ r.vehicles|length }}</b> <span class="small text-body-secondary">{% for v in r.vehicles|slice:":8" %}{{ v.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if r.vehicles|length > 8 %} …{% endif %}</span>{% else %}0{% endif %}</td>
+    <td class="small">{{ r.users|join:", "|default:"—" }}</td>
+    <td class="text-end"><form method="post" action="{% url 'category_delete' r.c.pk %}" onsubmit="return confirm('Delete {{ r.c.name|escapejs }}? Its vehicles stay, without a category. Users limited to it no longer see them.')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" aria-label="Delete {{ r.c.name }}"><i class="bi bi-trash"></i></button></form></td>
+  </tr>{% empty %}<tr><td colspan="4" class="text-body-secondary p-4">No categories yet. Add one, for example Tankers, Cars or Night shift, and tick its vehicles.</td></tr>{% endfor %}
+  {% if rows and without %}<tr><td class="text-body-secondary">No category</td><td><b>{{ without|length }}</b> <span class="small text-body-secondary">{% for v in without|slice:":8" %}{{ v.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if without|length > 8 %} …{% endif %}</span></td><td></td><td></td></tr>{% endif %}
+  </tbody></table></div></div>
+{% if can.users.manage %}<p class="small text-body-secondary mt-3">To let someone see only some categories, open them under <a href="{% url 'users' %}">Users</a> and choose the categories there.</p>{% endif %}
+{% endblock %}

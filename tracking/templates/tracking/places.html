@@ -42,7 +42,7 @@
         <div class="meta">{{ p.distance_km|floatformat:1 }} km · max {{ p.max_speed_kmh|floatformat:0 }} · avg {{ p.avg_speed_kmh|floatformat:0 }} km/h
           {% if p.driver_rating %}· <span class="rating-{{ p.driver_rating }}">{{ p.driver_rating|capfirst }} {{ p.driver_score }}</span>{% endif %}</div>
         {% endif %}
-        {% if user.is_staff and p.owner %}<div class="meta">by {{ p.owner.username }}{% if p.device %} · {{ p.device.name }}{% endif %}</div>{% endif %}
+        {% if can.drive.manage and p.owner %}<div class="meta">by {{ p.owner.username }}{% if p.device %} · {{ p.device.name }}{% endif %}</div>{% endif %}
       </div>
       {% empty %}
       <div class="p-3 text-body-secondary small">No saved places yet. Open <a href="{% url 'drive' %}">Car view</a> on your phone, press Start, and Stop at your destination: the place is saved here.</div>

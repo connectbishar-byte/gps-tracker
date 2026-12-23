@@ -1,0 +1,51 @@
+{% extends "tracking/base.html" %}
+{% block title %}{% if u %}{{ u.username }}{% else %}Add user{% endif %} · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-3">
+  <a href="{% url 'users' %}" class="btn btn-sm btn-outline-secondary" aria-label="Back"><i class="bi bi-arrow-left"></i></a>
+  <h5 class="m-0">{% if u %}{{ u.username }}{% else %}Add user{% endif %}</h5>
+</div>
+<div class="row g-3">
+<div class="col-xl-8">
+<form method="post">{% csrf_token %}
+  {% for e in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ e }}</div>{% endfor %}
+  <div class="card mb-3"><div class="card-body"><div class="row g-3">
+    {% include "tracking/_fleet_field.html" with f=form.username %}
+    {% if form.password %}{% include "tracking/_fleet_field.html" with f=form.password %}{% endif %}
+    {% include "tracking/_fleet_field.html" with f=form.first_name %}{% include "tracking/_fleet_field.html" with f=form.last_name %}
+    {% include "tracking/_fleet_field.html" with f=form.email %}{% include "tracking/_fleet_field.html" with f=form.phone %}
+    {% if form.role %}<div class="col-sm-6"><label class="form-label small mb-1" for="id_role">Role</label>{{ form.role }}
+      <div class="form-text small">The role decides which pages they can open. <a href="{% url 'roles' %}">See what each role can do</a></div>
+      {% for e in form.role.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</div>{% endif %}
+    {% if form.is_active %}{% include "tracking/_fleet_field.html" with f=form.is_active %}{% endif %}
+  </div></div></div>
+  {% if form.all_vehicles %}<div class="card mb-3"><div class="card-header">Vehicles this user sees</div><div class="card-body">
+    {% for o in form.all_vehicles %}<div class="form-check">{{ o.tag }} <label class="form-check-label" for="{{ o.id_for_label }}">{{ o.choice_label }}</label></div>{% endfor %}
+    {% for e in form.all_vehicles.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    <div id="picker" class="row g-3 mt-1">
+      <div class="col-sm-6"><div class="fw-semibold small mb-1">Categories</div><div class="ticks">
+        {% for o in form.categories %}<div class="form-check">{{ o.tag }} <label class="form-check-label small" for="{{ o.id_for_label }}">{{ o.choice_label }}</label></div>
+        {% empty %}<div class="small text-body-secondary">No categories yet.{% if can.categories.manage %} <a href="{% url 'category_new' %}">Add one</a>{% endif %}</div>{% endfor %}</div>
+        <div class="form-text small">Vehicles added to a category later are included.</div></div>
+      <div class="col-sm-6"><div class="fw-semibold small mb-1">Single vehicles</div><div class="ticks">
+        {% for o in form.vehicles %}<div class="form-check">{{ o.tag }} <label class="form-check-label small" for="{{ o.id_for_label }}">{{ o.choice_label }}</label></div>
+        {% empty %}<div class="small text-body-secondary">No vehicles yet.</div>{% endfor %}</div></div>
+    </div>
+  </div></div>{% elif u.is_superuser %}<p class="small text-body-secondary">This is an owner account: it can do everything and sees every vehicle.</p>{% endif %}
+  <button class="btn btn-primary"><i class="bi bi-check2"></i> {% if u %}Save{% else %}Add user{% endif %}</button>
+</form>
+</div>
+{% if u and u.pk != user.pk %}<div class="col-xl-4"><form method="post" action="{% url 'user_password' u.pk %}" class="card">{% csrf_token %}
+  <div class="card-header">Set a new password</div><div class="card-body">
+    <label class="form-label small mb-1" for="newPw">New password</label><input class="form-control form-control-sm" id="newPw" name="password" autocomplete="off" required minlength="8">
+    <div class="form-text small">For a user who forgot theirs. They must change it when they next sign in.</div>
+    <button class="btn btn-outline-primary btn-sm mt-2">Set password</button></div></form></div>{% endif %}
+</div>
+{% if form.all_vehicles %}<script>
+(function () {
+  const p = document.getElementById("picker"), r = document.querySelectorAll('[name="all_vehicles"]');
+  const f = () => { p.hidden = document.querySelector('[name="all_vehicles"]:checked')?.value !== "0"; };
+  r.forEach(x => x.addEventListener("change", f)); f();
+})();
+</script>{% endif %}
+{% endblock %}

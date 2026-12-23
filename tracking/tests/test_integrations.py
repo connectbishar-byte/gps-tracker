@@ -11,6 +11,8 @@ from django.test import Client, TestCase, override_settings
 from tracking import integrations
 from tracking.models import IntegrationSetting
 
+from .people import viewer
+
 GKEY = "AIzaSyTEST-key-0123456789abcdef"
 OKEY = "sk-test-0123456789abcdefWXYZ"
 
@@ -27,7 +29,7 @@ class IntegrationTests(TestCase):
     def setUp(self):
         cache.clear()
         self.admin = User.objects.create_user("ops", password="pw-12345678", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-12345678")
+        self.viewer = viewer("viewer")
         self.c = Client()
         self.c.login(username="ops", password="pw-12345678")
 
@@ -113,7 +115,7 @@ class IntegrationTests(TestCase):
 class AssetVersionTests(TestCase):
     def test_own_static_files_carry_a_version(self):
         from tracking.views import ASSET_V
-        User.objects.create_user("v2", password="pw-12345678")
+        viewer("v2")
         c = Client()
         c.login(username="v2", password="pw-12345678")
         page = c.get("/live/").content.decode()

@@ -13,6 +13,8 @@ from tracking import codec, ingest
 from tracking.models import AVLRecord, Connection, Device, IOValue, RawPacket
 from tracking.simulator import make_record
 
+from .people import viewer
+
 IMEI_A = "356307042441013"
 IMEI_B = "356307042441021"
 
@@ -30,7 +32,7 @@ class TelemetryTests(TestCase):
     def setUp(self):
         cache.clear()
         self.dev = Device.objects.create(imei=IMEI_A, name="Bench")
-        User.objects.create_user("viewer", password="pw-12345678")
+        viewer("viewer")
         self.c = Client()
         self.c.login(username="viewer", password="pw-12345678")
         feed(self.dev, [20, 15, 10, 5, 1])

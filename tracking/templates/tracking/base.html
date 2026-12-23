@@ -27,32 +27,37 @@
 <aside class="rail">
   <a class="rail-brand" href="{% url 'dashboard' %}" title="{{ FLEET.SITE_NAME }}"><i class="bi bi-geo-alt-fill"></i></a>
   <nav>
-    <a href="{% url 'dashboard' %}" class="{% if nav == 'dashboard' %}active{% endif %}"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>
-    <a href="{% url 'live' %}" class="{% if nav == 'live' %}active{% endif %}"><i class="bi bi-broadcast-pin"></i><span>Live map</span></a>
-    <a href="{% url 'history' %}" class="{% if nav == 'history' %}active{% endif %}"><i class="bi bi-signpost-split"></i><span>History</span></a>
-    <a href="{% url 'trips' %}" class="{% if nav == 'trips' %}active{% endif %}"><i class="bi bi-clock-history"></i><span>Trips &amp; visits</span></a>
-    <a href="{% url 'drive' %}" class="{% if nav == 'drive' %}active{% endif %}"><i class="bi bi-car-front"></i><span>Car view</span></a>
-    <a href="{% url 'places' %}" class="{% if nav == 'places' %}active{% endif %}"><i class="bi bi-pin-map"></i><span>Saved places</span></a>
-    <a href="{% url 'geofences' %}" class="{% if nav == 'geofences' %}active{% endif %}"><i class="bi bi-bounding-box-circles"></i><span>Geofences</span></a>
-    <a href="{% url 'alerts' %}" class="{% if nav == 'alerts' %}active{% endif %}"><i class="bi bi-bell"></i><span>Alerts</span></a>
-    <a href="{% url 'dispatch' %}" class="{% if nav == 'dispatch' %}active{% endif %}"><i class="bi bi-box-seam"></i><span>Dispatch</span></a>
-    <a href="{% url 'incidents' %}" class="{% if nav == 'incidents' %}active{% endif %}"><i class="bi bi-exclamation-octagon"></i><span>Incidents</span></a>
-    <a href="{% url 'fleet' %}" class="{% if nav == 'fleet' %}active{% endif %}"><i class="bi bi-truck"></i><span>Fleet</span></a>
-    <a href="{% url 'maintenance' %}" class="{% if nav == 'maintenance' %}active{% endif %}"><i class="bi bi-wrench-adjustable"></i><span>Maintenance</span></a>
-    <a href="{% url 'reports' %}" class="{% if nav == 'reports' %}active{% endif %}"><i class="bi bi-file-earmark-bar-graph"></i><span>Reports</span></a>
-    <a href="{% url 'drivers' %}" class="{% if nav == 'drivers' %}active{% endif %}"><i class="bi bi-speedometer2"></i><span>Driver score</span></a>
-    <a href="{% url 'records' %}" class="{% if nav == 'records' %}active{% endif %}"><i class="bi bi-table"></i><span>Records</span></a>
+    {% if can.map.view %}<a href="{% url 'dashboard' %}" class="{% if nav == 'dashboard' %}active{% endif %}"><i class="bi bi-grid-1x2"></i><span>Dashboard</span></a>{% endif %}
+    {% if can.map.view %}<a href="{% url 'live' %}" class="{% if nav == 'live' %}active{% endif %}"><i class="bi bi-broadcast-pin"></i><span>Live map</span></a>{% endif %}
+    {% if can.history.view %}<a href="{% url 'history' %}" class="{% if nav == 'history' %}active{% endif %}"><i class="bi bi-signpost-split"></i><span>History</span></a>{% endif %}
+    {% if can.history.view %}<a href="{% url 'trips' %}" class="{% if nav == 'trips' %}active{% endif %}"><i class="bi bi-clock-history"></i><span>Trips &amp; visits</span></a>{% endif %}
+    {% if can.drive.view %}<a href="{% url 'drive' %}" class="{% if nav == 'drive' %}active{% endif %}"><i class="bi bi-car-front"></i><span>Car view</span></a>{% endif %}
+    {% if can.drive.view %}<a href="{% url 'places' %}" class="{% if nav == 'places' %}active{% endif %}"><i class="bi bi-pin-map"></i><span>Saved places</span></a>{% endif %}
+    {% if can.geofences.view %}<a href="{% url 'geofences' %}" class="{% if nav == 'geofences' %}active{% endif %}"><i class="bi bi-bounding-box-circles"></i><span>Geofences</span></a>{% endif %}
+    {% if can.alerts.view %}<a href="{% url 'alerts' %}" class="{% if nav == 'alerts' %}active{% endif %}"><i class="bi bi-bell"></i><span>Alerts</span></a>{% endif %}
+    {% if can.dispatch.view %}<a href="{% url 'dispatch' %}" class="{% if nav == 'dispatch' %}active{% endif %}"><i class="bi bi-box-seam"></i><span>Dispatch</span></a>{% endif %}
+    {% if can.incidents.view %}<a href="{% url 'incidents' %}" class="{% if nav == 'incidents' %}active{% endif %}"><i class="bi bi-exclamation-octagon"></i><span>Incidents</span></a>{% endif %}
+    {% if can.vehicles.view %}<a href="{% url 'fleet' %}" class="{% if nav == 'fleet' %}active{% endif %}"><i class="bi bi-truck"></i><span>Fleet</span></a>{% endif %}
+    {% if can.maintenance.view %}<a href="{% url 'maintenance' %}" class="{% if nav == 'maintenance' %}active{% endif %}"><i class="bi bi-wrench-adjustable"></i><span>Maintenance</span></a>{% endif %}
+    {% if can.reports.view %}<a href="{% url 'reports' %}" class="{% if nav == 'reports' %}active{% endif %}"><i class="bi bi-file-earmark-bar-graph"></i><span>Reports</span></a>{% endif %}
+    {% if can.scores.view %}<a href="{% url 'drivers' %}" class="{% if nav == 'drivers' %}active{% endif %}"><i class="bi bi-speedometer2"></i><span>Driver score</span></a>{% endif %}
+    {% if can.records.view %}<a href="{% url 'records' %}" class="{% if nav == 'records' %}active{% endif %}"><i class="bi bi-table"></i><span>Records</span></a>{% endif %}
     {% if can_view_raw %}<a href="{% url 'raw' %}" class="{% if nav == 'raw' %}active{% endif %}"><i class="bi bi-file-binary"></i><span>Raw data</span></a>{% endif %}
-    <a href="{% url 'devices' %}" class="{% if nav == 'devices' %}active{% endif %}"><i class="bi bi-cpu"></i><span>Devices</span></a>
+    {% if can.vehicles.view %}<a href="{% url 'devices' %}" class="{% if nav == 'devices' %}active{% endif %}"><i class="bi bi-cpu"></i><span>Devices</span></a>{% endif %}
     {% if can_view_raw %}<a href="{% url 'terminal' %}" class="{% if nav == 'terminal' %}active{% endif %}"><i class="bi bi-terminal"></i><span>Port terminal</span></a>{% endif %}
-    <a href="{% url 'connectivity' %}" class="{% if nav == 'connectivity' %}active{% endif %}"><i class="bi bi-activity"></i><span>Connectivity</span></a>
-    <a href="{% url 'settings' %}" class="{% if nav == 'settings' %}active{% endif %}"><i class="bi bi-sliders"></i><span>Settings</span></a>
+    {% if can.connectivity.view %}<a href="{% url 'connectivity' %}" class="{% if nav == 'connectivity' %}active{% endif %}"><i class="bi bi-activity"></i><span>Connectivity</span></a>{% endif %}
+    {% if can.categories.manage %}<a href="{% url 'categories' %}" class="{% if nav == 'categories' %}active{% endif %}"><i class="bi bi-tags"></i><span>Categories</span></a>{% endif %}
+    {% if can.users.manage %}<a href="{% url 'users' %}" class="{% if nav == 'users' %}active{% endif %}"><i class="bi bi-people"></i><span>Users</span></a>{% endif %}
+    {% if platform_owner %}<a href="{% url 'companies' %}" class="{% if nav == 'companies' %}active{% endif %}"><i class="bi bi-buildings"></i><span>Companies</span></a>{% endif %}
+    {% if can.settings.manage %}<a href="{% url 'settings' %}" class="{% if nav == 'settings' %}active{% endif %}"><i class="bi bi-sliders"></i><span>Settings</span></a>{% endif %}
   </nav>
 </aside>
+<script>(function () { var a = document.querySelector(".rail a.active"), r = document.querySelector(".rail"); if (a && a.offsetTop + a.offsetHeight > r.clientHeight) r.scrollTop = a.offsetTop - r.clientHeight / 2; })();</script>
 <div class="shell">
   <header class="topbar">
     <div class="d-flex align-items-center gap-3">
       <strong class="brand-text">{{ FLEET.SITE_NAME }}</strong>
+      {% if company %}<span class="company-name" title="Company">{{ company.name }}</span>{% endif %}
       <span class="badge env-badge">{{ FLEET.ENVIRONMENT }}</span>
       <span class="clock" id="uaeClock">--</span>
     </div>
@@ -74,10 +79,10 @@
           <i class="bi bi-person-circle"></i> <span class="d-none d-sm-inline">{{ user.username }}</span>
         </button>
         <ul class="dropdown-menu dropdown-menu-end">
-          <li><span class="dropdown-item-text small text-body-secondary">{% if user.is_superuser %}Administrator{% elif user.is_staff %}Staff{% elif can_view_raw %}Raw-data viewer{% else %}Viewer{% endif %}</span></li>
+          <li><span class="dropdown-item-text small text-body-secondary">{{ role_name }}{% if company %} · {{ company.name }}{% endif %}{% if limited_vehicles %}<br>Sees only assigned vehicles{% endif %}</span></li>
           <li><a class="dropdown-item" href="{% url 'password_change' %}"><i class="bi bi-key me-2"></i>Change password</a></li>
           <li><a class="dropdown-item" href="{% url 'api_docs' %}"><i class="bi bi-braces me-2"></i>REST API docs</a></li>
-          {% if user.is_superuser %}<li><a class="dropdown-item" href="{% url 'admin:auth_user_changelist' %}"><i class="bi bi-people me-2"></i>Manage users</a></li>{% endif %}
+          {% if can.users.manage %}<li><a class="dropdown-item" href="{% url 'users' %}"><i class="bi bi-people me-2"></i>Users and roles</a></li>{% endif %}
           <li><hr class="dropdown-divider"></li>
           <li><form method="post" action="{% url 'logout' %}" class="m-0">{% csrf_token %}<button class="dropdown-item"><i class="bi bi-box-arrow-right me-2"></i>Sign out</button></form></li>
         </ul>

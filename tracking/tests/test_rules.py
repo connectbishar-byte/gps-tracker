@@ -11,6 +11,8 @@ from tracking.models import AlertEvent, AlertRule, Device, Geofence, WhatsAppMes
 from tracking.simulator import make_record
 from tracking.tests.test_geofence import CENTER, INSIDE, OUTSIDE, FakeResp, fleet
 
+from .people import viewer
+
 
 def frame(dev, rows, start_ms=None):
     """rows: [(speed, ignition, extra_io dict)] one record every 60 s ending now."""
@@ -251,7 +253,7 @@ class MetaFunctionTests(TestCase):
         self.assertIn("certificate_ready_docs", page)
         self.assertNotIn("EAAtoken", page)
         self.assertIn("Bearer ********", page)  # masked token in the log
-        viewer = User.objects.create_user("v", password="pw-12345678")
+        viewer("v")
         vc = Client()
         vc.login(username="v", password="pw-12345678")
         self.assertEqual(vc.post("/api/v1/whatsapp/send-text/", {}, content_type="application/json").status_code, 403)

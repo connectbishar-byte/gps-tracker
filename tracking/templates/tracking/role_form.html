@@ -1,0 +1,19 @@
+{% extends "tracking/base.html" %}
+{% block title %}{% if r %}{{ r.name }}{% else %}Add role{% endif %} · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-2 mb-3">
+  <a href="{% url 'roles' %}" class="btn btn-sm btn-outline-secondary" aria-label="Back"><i class="bi bi-arrow-left"></i></a>
+  <h5 class="m-0">{% if r %}{{ r.name }}{% else %}Add role{% endif %}</h5>
+</div>
+<form method="post" class="card" style="max-width: 1000px">{% csrf_token %}
+  <div class="card-body">
+    {% for e in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ e }}</div>{% endfor %}
+    <div class="row g-3 mb-4">{% for f in form %}{% include "tracking/_fleet_field.html" with f=f %}{% endfor %}</div>
+    <div class="row g-4">{% for s in sections %}<div class="col-md-6"><h6>{{ s.name }}</h6>
+      {% for i in s.items %}<div class="form-check"><input class="form-check-input" type="checkbox" name="permissions" value="{{ i.key }}" id="p-{{ forloop.parentloop.counter }}-{{ forloop.counter }}" {% if i.on %}checked{% endif %} {% if not i.allowed %}disabled{% endif %}>
+        <label class="form-check-label small" for="p-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">{{ i.label }}{% if i.wide %} <span class="text-body-secondary">*</span>{% endif %}</label></div>{% endfor %}</div>{% endfor %}</div>
+    <p class="small text-body-secondary mt-4 mb-0">* Works only for users who see all vehicles, because it affects the whole company.</p>
+  </div>
+  <div class="card-footer"><button class="btn btn-primary btn-sm"><i class="bi bi-check2"></i> Save role</button></div>
+</form>
+{% endblock %}

@@ -10,6 +10,8 @@ from tracking import codec, fleet, ingest
 from tracking.models import Device, Driver, DriverAssignment, FleetDocument
 from tracking.simulator import io_int, make_record
 
+from .people import viewer
+
 
 def send(dev, recs):
     conn_id, _, _ = ingest.open_connection("1.2.3.4:5000", dev.imei)
@@ -98,7 +100,7 @@ class DocumentTests(TestCase):
 class PageTests(TestCase):
     def setUp(self):
         self.staff = User.objects.create_user("admin", password="pw-123456", is_staff=True)
-        self.viewer = User.objects.create_user("viewer", password="pw-123456")
+        self.viewer = viewer("viewer", password="pw-123456")
         self.v = Device.objects.create(imei="356307042441013", name="Truck 1", plate="AD 12345")
         self.d = Driver.objects.create(name="Ali")
         self.c = Client()
@@ -134,7 +136,7 @@ class PageTests(TestCase):
         c = Client()
         c.force_login(self.viewer)
         self.assertEqual(c.get("/fleet/").status_code, 200)
-        self.assertEqual(c.post("/fleet/assign/", {"device": self.v.pk, "driver": self.d.pk}).status_code, 302)  # to login
+        self.assertEqual(c.post("/fleet/assign/", {"device": self.v.pk, "driver": self.d.pk}).status_code, 403)
         self.assertIsNone(fleet.current_assignment(self.v))
         self.assertEqual(c.post(f"/fleet/drivers/{self.d.pk}/", {"name": "X"}).status_code, 403)
 

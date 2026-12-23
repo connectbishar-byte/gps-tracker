@@ -1,0 +1,13 @@
+{% extends "tracking/base.html" %}
+{% block title %}Roles · {{ FLEET.SITE_NAME }}{% endblock %}
+{% block content %}
+{% include "tracking/_users_tabs.html" %}
+<div class="card"><div class="table-responsive"><table class="table align-middle mb-0">
+  <thead><tr><th>Role</th><th>Users</th><th>What it allows</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td style="min-width: 180px">{% if r.editable %}<a href="{% url 'role_edit' r.r.pk %}"><b>{{ r.r.name }}</b></a>{% else %}<b>{{ r.r.name }}</b>{% endif %}<div class="small text-body-secondary">{{ r.r.description }}</div></td>
+    <td>{{ r.n }}</td>
+    <td class="small">{% if r.r.is_admin %}Everything{% elif r.labels %}<details><summary>{{ r.count }} of {{ r.total }} permissions</summary><ul class="mb-0 mt-1">{% for l in r.labels %}<li>{{ l }}</li>{% endfor %}</ul></details>{% else %}Nothing{% endif %}</td>
+    <td class="text-end">{% if r.editable and not r.n %}<form method="post" action="{% url 'role_delete' r.r.pk %}" onsubmit="return confirm('Delete the role {{ r.r.name|escapejs }}?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" aria-label="Delete {{ r.r.name }}"><i class="bi bi-trash"></i></button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

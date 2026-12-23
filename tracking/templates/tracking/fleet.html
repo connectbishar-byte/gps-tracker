@@ -4,8 +4,9 @@
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
   <h5 class="m-0 me-auto"><i class="bi bi-truck"></i> Fleet registry</h5>
   {% if due_count %}<a class="badge text-bg-warning text-decoration-none" href="?tab=documents"><i class="bi bi-exclamation-triangle"></i> {{ due_count }} document{{ due_count|pluralize }} expired or due</a>{% endif %}
-  {% if can_edit %}<a class="btn btn-outline-primary btn-sm" href="{% url 'fleet_driver_new' %}"><i class="bi bi-person-plus"></i> Add driver</a>
-  <a class="btn btn-outline-primary btn-sm" href="{% url 'fleet_document_new' %}"><i class="bi bi-file-earmark-plus"></i> Add document</a>{% endif %}
+  {% if can.categories.manage %}<a class="btn btn-outline-secondary btn-sm" href="{% url 'categories' %}"><i class="bi bi-tags"></i> Categories</a>{% endif %}
+  {% if can.drivers.manage %}<a class="btn btn-outline-primary btn-sm" href="{% url 'fleet_driver_new' %}"><i class="bi bi-person-plus"></i> Add driver</a>{% endif %}
+  {% if can_edit %}  <a class="btn btn-outline-primary btn-sm" href="{% url 'fleet_document_new' %}"><i class="bi bi-file-earmark-plus"></i> Add document</a>{% endif %}
 </div>
 <ul class="nav nav-tabs" role="tablist">
   <li class="nav-item"><button class="nav-link {% if tab == 'vehicles' %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#tVeh" type="button">Vehicles <span class="badge text-bg-secondary">{{ vehicles|length }}</span></button></li>
@@ -16,11 +17,12 @@
 <div class="tab-content card border-top-0 rounded-top-0">
   <div class="tab-pane {% if tab == 'vehicles' %}show active{% endif %}" id="tVeh">
     <div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">
-      <thead><tr><th>Vehicle</th><th>Type</th><th>Capacity</th><th>Availability</th><th>Driver</th><th>SIM</th><th></th></tr></thead><tbody>
+      <thead><tr><th>Vehicle</th><th>Category</th><th>Type</th><th>Capacity</th><th>Availability</th><th>Driver</th><th>SIM</th><th></th></tr></thead><tbody>
       {% for r in vehicles %}<tr>
         <td><a href="{% url 'fleet_vehicle' r.v.pk %}"><b>{{ r.v.name }}</b></a>{% if r.v.plate %} <span class="badge text-bg-light border">{{ r.v.plate }}</span>{% endif %}
           {% if r.docs == 'expired' %} <i class="bi bi-file-earmark-x text-danger" title="A document has expired"></i>{% elif r.docs == 'due' %} <i class="bi bi-file-earmark-break text-warning" title="A document expires soon"></i>{% endif %}
-          <div class="small text-body-secondary">{{ r.v.make_model|default:r.v.group }}{% if r.v.year %} · {{ r.v.year }}{% endif %}</div></td>
+          <div class="small text-body-secondary">{{ r.v.make_model }}{% if r.v.year %}{% if r.v.make_model %} · {% endif %}{{ r.v.year }}{% endif %}</div></td>
+        <td>{% include "tracking/_category.html" with c=r.v.category %}</td>
         <td>{{ r.v.get_vehicle_type_display }}</td><td class="small">{{ r.v.capacity|default:"—" }}</td>
         <td><span class="badge text-bg-{% if r.v.availability == 'available' %}success{% elif r.v.availability == 'in_use' %}primary{% elif r.v.availability == 'maintenance' %}warning{% else %}secondary{% endif %}">{{ r.v.get_availability_display }}</span></td>
         <td>{% if r.a %}<a href="{% url 'fleet_driver' r.a.driver_id %}">{{ r.a.driver.name }}</a><div class="small text-body-secondary">since {{ r.a.start_utc|date:"d M H:i" }}{% if r.a.source == 'ibutton' %} · iButton{% endif %}</div>
@@ -31,7 +33,7 @@
             <select name="driver" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()" aria-label="Assign driver">
               <option value="">— no driver —</option>{% for d in all_drivers %}<option value="{{ d.pk }}" {% if r.a.driver_id == d.pk %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></form>{% endif %}
           <a class="btn btn-outline-secondary btn-sm" href="{% url 'vehicle_dashboard' r.v.pk %}" title="Vehicle dashboard"><i class="bi bi-bar-chart-line"></i></a></td>
-      </tr>{% empty %}<tr><td colspan="7" class="text-body-secondary p-3">No vehicles yet. Register a tracker on <a href="{% url 'devices' %}">Devices</a>.</td></tr>{% endfor %}
+      </tr>{% empty %}<tr><td colspan="8" class="text-body-secondary p-3">No vehicles yet. Register a tracker on <a href="{% url 'devices' %}">Devices</a>.</td></tr>{% endfor %}
     </tbody></table></div>
   </div>
   <div class="tab-pane {% if tab == 'drivers' %}show active{% endif %}" id="tDrv">
@@ -44,7 +46,7 @@
         <td class="small">{{ r.d.licence_number|default:"—" }}{% if r.d.licence_class %} · {{ r.d.licence_class }}{% endif %}</td>
         <td class="small font-monospace">{{ r.d.ibutton_id|default:"—" }}</td>
         <td>{% if r.a %}<a href="{% url 'fleet_vehicle' r.a.device_id %}">{{ r.a.device.name }}</a>{% else %}<span class="small text-body-secondary">—</span>{% endif %}</td>
-      </tr>{% empty %}<tr><td colspan="6" class="text-body-secondary p-3">No drivers yet.{% if can_edit %} <a href="{% url 'fleet_driver_new' %}">Add the first driver</a>.{% endif %}</td></tr>{% endfor %}
+      </tr>{% empty %}<tr><td colspan="6" class="text-body-secondary p-3">No drivers yet.{% if can.drivers.manage %} <a href="{% url 'fleet_driver_new' %}">Add the first driver</a>.{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
   </div>
   <div class="tab-pane {% if tab == 'documents' %}show active{% endif %}" id="tDoc">

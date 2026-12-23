@@ -28,11 +28,12 @@ curl -X DELETE -H "Authorization: Token 9944b0..." https://fleet.melticetech.com
 
 A user has one token until it is revoked. Signing out of the web UI does not revoke it.
 
-| Role | Can |
-|---|---|
-| any signed-in user | read devices (IMEI masked), records, history, connections, receiver status, test results |
-| raw-data viewer (`raw_data` group) and staff | also raw packets and port events (full IMEI) |
-| staff | also create / edit / delete devices, run connectivity tests |
+The token decides the company. Send `"company": "<code>"` as well when a username exists in more than one company. Tokens of
+companies other than the main one look like `acme.9944b0...`; use them as they are.
+
+The user's role decides what is allowed (Users and roles on the website), and a user limited to some vehicles or categories
+only gets those vehicles. Where this page says *staff*, the role needs the matching "edit" permission. IMEIs are masked
+without the *Raw data* permission.
 
 `401` means no or invalid credentials. `403` means you are signed in but your role does not allow the request.
 

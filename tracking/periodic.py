@@ -8,6 +8,8 @@ server with no cron or systemd timers. Each task runs at most once per its inter
   must stay free for the trackers
 * incident auto-escalation (not acknowledged in time): every minute
 
+Every task covers all companies, each in its own database.
+
 The receiver calls run() every heartbeat (5 s); each task throttles itself.
 """
 from __future__ import annotations
@@ -17,6 +19,8 @@ import threading
 import time
 
 from django.utils import timezone
+
+from companies import tenancy
 
 log = logging.getLogger("fleet.periodic")
 _last: dict[str, float] = {}
@@ -36,41 +40,56 @@ def _reminders():
         _last.pop("reminders", None)  # try again at 08:00
         return
     from . import maintenance
-    for name, fn in (("document", fleet.send_reminders), ("service", maintenance.send_reminders)):
-        res = fn()
-        if res["count"]:
-            log.info("%s reminders: %s", name, res)
+
+    def send():
+        for name, fn in (("document", fleet.send_reminders), ("service", maintenance.send_reminders)):
+            res = fn()
+            if res["count"]:
+                log.info("%s reminders: %s", name, res)
+    tenancy.each(send, "reminders")
 
 
 def _offline():
     from . import rules
-    rules.check_offline()
+    tenancy.each(rules.check_offline, "offline check")
 
 
 def _escalate():
     from . import incidents
-    n = incidents.auto_escalate()
-    if n:
-        log.info("auto-escalated %d incident(s)", n)
+
+    def escalate():
+        n = incidents.auto_escalate()
+        if n:
+            log.info("auto-escalated %d incident(s)", n)
+    tenancy.each(escalate, "escalation")
 
 
 _timeline_thread: threading.Thread | None = None
 
 
 def _timeline_pass():
-    from django.db import close_old_connections, connection
+    from django.db import close_old_connections, connections
 
     from . import timeline
     try:
         close_old_connections()
-        timeline.update_all()
+        tenancy.each(timeline.update_all, "timeline")
         until = time.monotonic() + 45
-        while time.monotonic() < until and timeline.geocode_next():
-            time.sleep(1.5)
+        # Place names one at a time, company by company, so a big fleet does not keep the others waiting
+        waiting = tenancy.ready_companies()
+        while waiting and time.monotonic() < until:
+            for company in list(waiting):
+                if time.monotonic() >= until:
+                    break
+                with tenancy.use(company):
+                    if timeline.geocode_next():
+                        time.sleep(1.5)
+                    else:
+                        waiting.remove(company)
     except Exception:
         log.exception("timeline pass failed")
     finally:
-        connection.close()
+        connections.close_all()
 
 
 def _timeline():

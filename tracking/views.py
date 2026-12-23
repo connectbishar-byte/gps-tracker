@@ -9,7 +9,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import views as auth_views
-from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.urls import reverse, reverse_lazy
 from django.core.paginator import Paginator
@@ -22,8 +22,11 @@ from django.views.decorators.http import require_POST
 
 import json
 
+from companies import tenancy
+
 from . import assistant, codec, driverscore, geofence_views, integrations, io_dictionary
-from .models import AVLRecord, Connection, Device, RawPacket, ReceiverHeartbeat, TestRun, mask_imei
+from .access import audit, can, needs, profile_of
+from .models import AVLRecord, Connection, Device, RawPacket, ReceiverHeartbeat, TestRun, UserProfile, mask_imei
 
 
 def _asset_version():
@@ -58,11 +61,10 @@ def fleet_context(request):
 
 
 def can_view_raw(user) -> bool:
-    return bool(user and user.is_authenticated and
-                (user.is_superuser or user.is_staff or user.groups.filter(name="raw_data").exists()))
+    return can(user, "raw.view")
 
 
-raw_required = user_passes_test(can_view_raw)
+raw_required = needs("raw.view")
 
 
 # ---------------------------------------------------------------------------
@@ -160,50 +162,20 @@ def _client_ip(request) -> str:
     return request.META.get("REMOTE_ADDR", "")
 
 
-class ThrottledLoginView(auth_views.LoginView):
-    """Username + password sign-in with a lockout after repeated failures (per username and per IP)."""
-    template_name = "tracking/login.html"
-    redirect_authenticated_user = True
-
-    def _keys(self):
-        user = (self.request.POST.get("username") or "").strip().lower()[:150]
-        ip = _client_ip(self.request)
-        return [f"login-fail:user:{user}", f"login-fail:ip:{ip}"]
-
-    def post(self, request, *args, **kwargs):
-        limit = settings.LOGIN_MAX_FAILURES
-        if any((cache.get(k) or 0) >= limit * (3 if ":ip:" in k else 1) for k in self._keys()):
-            form = self.get_form()
-            form.errors.clear()
-            return self.render_to_response(self.get_context_data(
-                form=form, locked=True, lockout_minutes=settings.LOGIN_LOCKOUT_MINUTES))
-        return super().post(request, *args, **kwargs)
-
-    def form_invalid(self, form):
-        ttl = settings.LOGIN_LOCKOUT_MINUTES * 60
-        for k in self._keys():
-            try:
-                cache.add(k, 0, ttl)
-                cache.incr(k)
-            except ValueError:
-                cache.set(k, 1, ttl)
-        return super().form_invalid(form)
-
-    def form_valid(self, form):
-        cache.delete_many(self._keys()[:1])
-        return super().form_valid(form)
-
-
 class PasswordChange(auth_views.PasswordChangeView):
     template_name = "tracking/password_change.html"
     success_url = reverse_lazy("dashboard")
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs) | {"nav": "account"}
+        p = profile_of(self.request.user)
+        return super().get_context_data(**kwargs) | {"nav": "account", "forced": bool(p and p.must_change_password)}
 
     def form_valid(self, form):
         messages.success(self.request, "Password changed.")
-        return super().form_valid(form)
+        response = super().form_valid(form)
+        UserProfile.objects.filter(user=self.request.user).update(must_change_password=False)
+        audit(self.request, "change", "own password")
+        return response
 
 
 # ---------------------------------------------------------------------------
@@ -346,13 +318,25 @@ def raw_detail(request, pk):
 class DeviceForm(forms.ModelForm):
     class Meta:
         model = Device
-        fields = ["imei", "name", "plate", "group", "model", "firmware", "config_revision", "enabled", "retention_days", "notes"]
+        fields = ["imei", "name", "plate", "category", "model", "firmware", "config_revision", "enabled", "retention_days", "notes"]
         widgets = {"notes": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields["category"].empty_label = "No category"
+
+    def clean(self):
+        c = super().clean()
+        if "category" in self.changed_data and not c.get("category"):
+            self.instance.group = "Default"
+        return c
 
     def clean_imei(self):
         imei = self.cleaned_data["imei"].strip()
         if not imei.isdigit() or not 14 <= len(imei) <= 17:
             raise forms.ValidationError("IMEI must be 14-17 digits (normally 15).")
+        if tenancy.imei_taken_elsewhere(imei):
+            raise forms.ValidationError("This tracker is already registered on this system. Ask the system owner to move it.")
         return imei
 
 
@@ -360,8 +344,8 @@ class DeviceForm(forms.ModelForm):
 def devices(request):
     form = DeviceForm(request.POST or None)
     if request.method == "POST":
-        if not request.user.is_staff:
-            messages.error(request, "Only staff users can register devices.")
+        if not can(request.user, "devices.manage"):
+            messages.error(request, "Your role does not allow registering devices.")
         elif form.is_valid():
             d = form.save()
             messages.success(request, f"Device {d.name} registered. The receiver will now accept IMEI {d.masked_imei}.")
@@ -375,8 +359,8 @@ def devices(request):
 def device_detail(request, pk):
     d = get_object_or_404(Device, pk=pk)
     if request.method == "POST":
-        if not request.user.is_staff:
-            messages.error(request, "Only staff users can edit devices.")
+        if not can(request.user, "devices.manage"):
+            messages.error(request, "Your role does not allow editing devices.")
             return redirect("device_detail", pk=pk)
         form = DeviceForm(request.POST, instance=d)
         if form.is_valid():
@@ -389,7 +373,7 @@ def device_detail(request, pk):
         "nav": "devices", "d": d, "s": device_status(d), "form": form,
         "connections": d.connections.all()[:25],
         "errors": d.packets.filter(parse_status="error")[:15],
-        "full_imei": request.user.is_staff,
+        "full_imei": can(request.user, "devices.manage"),
     })
 
 
@@ -408,8 +392,8 @@ def connectivity(request):
 @login_required
 @require_POST
 def run_selftest(request):
-    if not request.user.is_staff:
-        messages.error(request, "Only staff users can run the connectivity self-test.")
+    if not (tenancy.is_host() and can(request.user, "devices.manage")):
+        messages.error(request, "Only administrators of the main company can run the connectivity self-test.")
         return redirect("connectivity")
     from .simulator import run_connectivity_suite
     from . import cleanup
@@ -431,17 +415,17 @@ def run_selftest(request):
 
 @login_required
 def settings_page(request):
-    from django.db import connection as dbc
+    dbc = tenancy.connection()
     return render(request, "tracking/settings.html", {
         "nav": "settings", "db_vendor": dbc.vendor, "db_engine": settings.DB_ENGINE,
         "mapping_version": io_dictionary.MAPPING_VERSION,
         "io_map": sorted((k, v[0], v[3]) for k, v in io_dictionary.IO_MAP.items()),
         "tz": settings.TIME_ZONE,
-        "integrations": integrations.status() if request.user.is_staff else None,
-        "assistant": _assistant_settings() if request.user.is_staff else None,
+        "integrations": integrations.status(),
+        "assistant": _assistant_settings(),
         "last_purge": _last_purge(),
-        **(driverscore.settings_context() if request.user.is_staff else {}),
-        **(geofence_views.settings_context() if request.user.is_staff else {}),
+        **driverscore.settings_context(),
+        **geofence_views.settings_context(),
     })
 
 
@@ -458,11 +442,10 @@ def _last_purge():
     return lp
 
 
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_integrations(request):
     """Save integration settings. A blank field keeps the saved value; the Remove box clears it."""
@@ -485,7 +468,7 @@ def settings_integrations(request):
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_test_openai(request):
     key = (request.POST.get("openai_api_key") or "").strip() or integrations.get("openai_api_key")
@@ -496,7 +479,7 @@ def settings_test_openai(request):
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_test_anthropic(request):
     key = (request.POST.get("anthropic_api_key") or "").strip() or integrations.get("anthropic_api_key")
@@ -507,7 +490,7 @@ def settings_test_anthropic(request):
 
 
 @login_required
-@staff_required
+@needs("settings.manage")
 @require_POST
 def settings_assistant(request):
     cfg, errors = assistant.clean_config(request.POST)
@@ -545,7 +528,7 @@ def api_assistant_context(request):
         "name": cfg["name"], "greeting": greeting, "ai": assistant.ai_status(cfg)["label"],
         "ai_ready": assistant.ai_status(cfg)["ready"], "page": assistant.page_info(nav),
         "findings": assistant.diagnostics(user, body.get("client") if isinstance(body.get("client"), dict) else None),
-        "can_configure": user.is_staff,
+        "can_configure": can(user, "settings.manage"),
     })
 
 

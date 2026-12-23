@@ -25,9 +25,10 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from . import assistant, place_ai, places, timeline
+from . import assistant, place_ai, places, scope, timeline
 from .driverscore import parse_range
-from .models import Device, Location, TimelineState
+from .access import can
+from .models import Device, Location, TimelineState, Visit
 
 
 def _devices(get) -> list[int] | None:
@@ -43,7 +44,8 @@ def _refresh(ids):
     """The receiver does this every minute; doing it here too shows what happened in the last seconds."""
     for pk in ids or []:
         try:
-            timeline.update_device(pk)
+            with scope.use(None):  # the vehicle was checked; stops of other vehicles at the same place matter too
+                timeline.update_device(pk)
         except Exception:  # noqa: BLE001 - show what is saved
             timeline.log.exception("timeline refresh failed for device %s", pk)
 
@@ -78,7 +80,7 @@ def api_frequent(request):
 @api_view(["PATCH"])
 def api_location(request, pk):
     """Rename a location for every visit there. An empty name goes back to the name on the map. Staff only."""
-    if not request.user.is_staff:
+    if not can(request.user, "history.manage"):
         raise PermissionDenied("Only staff can rename a location.")
     loc = get_object_or_404(Location, pk=pk)
     name = request.data.get("name")
@@ -93,10 +95,13 @@ def api_location(request, pk):
 def api_lookup(request, pk):
     """Look up the street and place name of a location that has none yet. `error` says why the map gave no answer."""
     loc = get_object_or_404(Location, pk=pk)
+    if scope.limited() and not Visit.objects.filter(location=loc).exists():
+        raise Http404
     error = ""
     # At most once a minute per place, whoever is looking
     if loc.geocoded_utc is None and cache.add(f"geo:now:{pk}", 1, timeout=60):
-        loc = timeline.geocode_location(loc)
+        with scope.use(None):  # may merge two places, with everybody's visits
+            loc = timeline.geocode_location(loc)
         error = "" if loc.geocoded_utc else places.last_error()
     return Response({**timeline.loc_dict(loc, timeline.Names(request.user)), "error": error})
 
@@ -104,7 +109,7 @@ def api_lookup(request, pk):
 @api_view(["POST"])
 def api_suggest(request, pk):
     """Names this place may have, to choose from. Nothing is saved. Staff only."""
-    if not request.user.is_staff:
+    if not can(request.user, "history.manage"):
         raise PermissionDenied("Only staff can rename a location.")
     loc = get_object_or_404(Location, pk=pk)
     if assistant.rate_limited(request.user):

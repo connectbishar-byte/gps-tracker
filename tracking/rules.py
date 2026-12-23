@@ -21,13 +21,14 @@ are logged but not sent. Sending runs in a background thread so the tracker's AC
 from __future__ import annotations
 
 import logging
-import threading
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections
 from django.utils import timezone
+
+from companies import tenancy
 
 from .models import AlertEvent, AlertRule, AlertRuleState, Device
 
@@ -158,7 +159,7 @@ def dispatch(event_ids: list[int]) -> None:
         finally:
             close_old_connections()
 
-    threading.Thread(target=run, name="alert-send", daemon=True).start()
+    tenancy.thread(run, "alert-send").start()
 
 
 def send_test(rule: AlertRule) -> dict:
@@ -205,7 +206,7 @@ def process(device_id: int, recs: list[dict]) -> list[int]:
             return []
         recs = sorted(recs, key=lambda r: r["ts"])
         created, pending = [], []
-        with transaction.atomic():
+        with tenancy.atomic():
             states = {s.rule_id: s for s in AlertRuleState.objects.select_for_update().filter(device=device, rule__in=rules)}
             for rule in rules:
                 st = states.get(rule.pk) or AlertRuleState.objects.create(rule=rule, device=device)
@@ -218,7 +219,7 @@ def process(device_id: int, recs: list[dict]) -> list[int]:
                         created.append(ev.pk)
                 st.save()
             if pending:
-                transaction.on_commit(lambda: dispatch(pending))
+                tenancy.on_commit(lambda: dispatch(pending))
         return created
     except Exception:  # pragma: no cover - alerts must never break ingest
         log.exception("rule check failed for device %s", device_id)
@@ -338,7 +339,7 @@ def check_offline(now=None) -> list[int]:
         return []
     devices = list(Device.objects.filter(enabled=True, last_record_ts__isnull=False).exclude(model="SIMULATOR")
                    .exclude(imei=settings.FLEET.get("SELFTEST_IMEI") or "-"))
-    with transaction.atomic():
+    with tenancy.atomic():
         for rule in rules_:
             limit = rule.duration_s or DEFAULT_OFFLINE_S
             watched = {d.pk for d in rule.devices.all()}
@@ -357,5 +358,5 @@ def check_offline(now=None) -> list[int]:
                 st.save()
                 created.append(ev.pk)
         if pending:
-            transaction.on_commit(lambda: dispatch(pending))
+            tenancy.on_commit(lambda: dispatch(pending))
     return created
